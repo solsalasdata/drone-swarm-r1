@@ -69,6 +69,15 @@ class ScenarioConfig:
     # Pista global: para cada una de las 4 direcciones, cuánto cambia la distancia a la meta
     # sobre el mapa estático (la misma información que usa A*). Variante "PPO + mapa".
     global_hint: bool = False
+    # Comunicación entre drones: cada dron difunde la celda a la que planea moverse (la que
+    # indica su propia pista de mapa) y los vecinos la ven como un canal extra de la ventana local.
+    comm: bool = False
+    # Memoria de celdas visitadas en la observación (se puede apagar para la ablación).
+    memory: bool = True
+    # Relleno del estado global para entrenar con varios escenarios a la vez (crítico central):
+    # 0 = sin relleno (n_agents y size del propio escenario).
+    pad_agents: int = 0
+    pad_size: int = 0
     min_goal_frac: float = 0.7  # distancia mínima inicio-meta, como fracción del tamaño de la grilla
     sensor: SensorConfig = field(default_factory=SensorConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
@@ -86,12 +95,18 @@ class ScenarioConfig:
         return 2 * self.view_radius + 1
 
     @property
+    def n_channels(self) -> int:
+        return N_CHANNELS + int(self.comm)
+
+    @property
     def obs_dim(self) -> int:
-        return 3 + N_CHANNELS * self.window**2 + (N_HINT if self.global_hint else 0)
+        return 3 + self.n_channels * self.window**2 + (N_HINT if self.global_hint else 0)
 
     @property
     def state_dim(self) -> int:
-        return 5 * self.n_agents + 2 * self.size**2 + 1
+        n = max(self.n_agents, self.pad_agents)
+        size = max(self.size, self.pad_size)
+        return 5 * n + 2 * size**2 + 1
 
 
 def bfs_distances(blocked: np.ndarray, goal) -> np.ndarray:
@@ -421,6 +436,37 @@ class GridSwarm:
         }
         return rewards, info
 
+    def _move_dynamic(self, collided: np.ndarray, agents: bool = True) -> None:
+        """Mueve los obstáculos dinámicos un paso (con su propio generador aleatorio).
+        Si un obstáculo intenta entrar en la celda de un dron activo, marca la colisión y rebota.
+        Con agents=False los drones no cuentan como ocupación (la física 3D resuelve los contactos)."""
+        cfg = self.cfg
+        if len(self.dyn):
+            occ_agents = {tuple(p) for p in self.pos} if agents else set()
+            goal_cells = {tuple(g) for g in self.goals}
+            # Cantidad fija de muestras por obstáculo y paso: el azar de los obstáculos no depende de los drones
+            u = self.dyn_rng.random((len(self.dyn), 4))
+            for k in range(len(self.dyn)):
+                if u[k, 0] < cfg.turn_prob:
+                    self.dyn_heading[k] = 1 + int(u[k, 1] * (N_ACTIONS - 1))
+                if u[k, 2] >= cfg.move_prob:
+                    continue
+                bounce = 1 + int(u[k, 3] * (N_ACTIONS - 1))
+                p = self.dyn[k] + ACTIONS[self.dyn_heading[k]]
+                if not self._in_bounds(p) or self.static[p[0], p[1]] or tuple(p) in goal_cells:
+                    self.dyn_heading[k] = bounce
+                    continue
+                if any(np.array_equal(p, d) for d in self.dyn):
+                    continue
+                if tuple(p) in occ_agents:
+                    # El obstáculo impacta a un dron activo: colisión, el obstáculo rebota
+                    for i in range(self.n):
+                        if not self.reached[i] and np.array_equal(self.pos[i], p):
+                            collided[i] = True
+                    self.dyn_heading[k] = bounce
+                    continue
+                self.dyn[k] = p
+
     @property
     def all_reached(self) -> bool:
         return bool(self.reached.all())
@@ -430,7 +476,20 @@ class GridSwarm:
         return self.t >= self.cfg.max_steps
 
     # ------------------------------------------------------------ observación
-    def local_window(self, i: int) -> np.ndarray:
+    def intent_cell(self, j: int):
+        """Celda a la que el dron j planea moverse según su propia pista de mapa (mensaje que
+        difunde a sus vecinos). Se calcula con su posición estimada, no con la real."""
+        if self.reached[j]:
+            return None
+        h = self.route_hint(j)
+        c = np.clip(np.rint(self.est[j]).astype(np.int64), 0, self.cfg.size - 1)
+        k = int(np.argmin(h))
+        if h[k] >= 0:
+            return c
+        nb = c + ACTIONS[k + 1]
+        return nb if self._in_bounds(nb) else c
+
+    def local_window(self, i: int, comm: bool | None = None, memory: bool | None = None) -> np.ndarray:
         """Ventana local centrada en el dron i (canales: estáticos+bordes, dinámicos ahora,
         dinámicos en el paso anterior —da la velocidad—, otros drones, celdas visitadas)."""
         r, w = self.cfg.view_radius, self.cfg.window
@@ -439,9 +498,21 @@ class GridSwarm:
         for j in range(self.n):
             if j != i:
                 others[self.pos[j][0], self.pos[j][1]] = True
-        visited = np.minimum(self.visits[i], VISIT_CAP) / VISIT_CAP
-        maps = np.stack([self.static, self.dyn_mask(), self.dyn_mask(previous=True), others, visited]).astype(np.float32)
-        padded = np.zeros((N_CHANNELS, self.cfg.size + 2 * r, self.cfg.size + 2 * r), dtype=np.float32)
+        comm = self.cfg.comm if comm is None else comm
+        memory = self.cfg.memory if memory is None else memory
+        visited = np.minimum(self.visits[i], VISIT_CAP) / VISIT_CAP if memory else np.zeros(self.static.shape, np.float32)
+        layers = [self.static, self.dyn_mask(), self.dyn_mask(previous=True), others, visited]
+        if comm:
+            intents = np.zeros(self.static.shape, np.float32)
+            for j in range(self.n):
+                if j != i:
+                    c = self.intent_cell(j)
+                    if c is not None:
+                        intents[c[0], c[1]] = 1.0
+            layers.append(intents)
+        maps = np.stack(layers).astype(np.float32)
+        nch = len(layers)
+        padded = np.zeros((nch, self.cfg.size + 2 * r, self.cfg.size + 2 * r), dtype=np.float32)
         padded[0] = 1.0  # fuera de la grilla = obstáculo (borde)
         padded[:, r:-r, r:-r] = maps
         out = padded[:, x0 : x0 + w, y0 : y0 + w].copy()
@@ -477,10 +548,10 @@ class GridSwarm:
             out[k] = np.clip(d - d0, -1.0, 1.0) if np.isfinite(d) else 1.0
         return out
 
-    def observe(self, i: int, hint: bool | None = None) -> np.ndarray:
+    def observe(self, i: int, hint: bool | None = None, comm: bool | None = None, memory: bool | None = None) -> np.ndarray:
         rel = (self.goals[i] - self.est[i]) / OBS_SCALE
         head = np.array([rel[0], rel[1], float(self.reached[i])], dtype=np.float32)
-        parts = [head, self.local_window(i).ravel()]
+        parts = [head, self.local_window(i, comm=comm, memory=memory).ravel()]
         if self.cfg.global_hint if hint is None else hint:
             parts.append(self.route_hint(i))
         return np.concatenate(parts).astype(np.float32)
@@ -489,8 +560,14 @@ class GridSwarm:
         """Estado global (solo para el crítico centralizado en CTDE)."""
         s = self.cfg.size
         agents = np.concatenate([self.pos / s, self.goals / s, self.reached[:, None]], axis=1).ravel()
+        n_pad = max(0, self.cfg.pad_agents - self.n)
+        P = max(s, self.cfg.pad_size)
+        st = np.zeros((P, P), np.float32)
+        st[:s, :s] = self.static
+        dy = np.zeros((P, P), np.float32)
+        dy[:s, :s] = self.dyn_mask()
         return np.concatenate(
-            [agents, self.static.ravel(), self.dyn_mask().ravel(), [self.t / self.cfg.max_steps]]
+            [agents, np.zeros(5 * n_pad), st.ravel(), dy.ravel(), [self.t / self.cfg.max_steps]]
         ).astype(np.float32)
 
     # ------------------------------------------------------------------ texto

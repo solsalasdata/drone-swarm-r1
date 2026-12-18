@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enjambre de drones en 3D</title>
+<meta name="claude:search" content="Visor 3D interactivo de un enjambre de drones que vuela sobre una ciudad de día, un show de luces nocturno y un bosque. Reproduce vuelos reales de una simulación física y compara aprendizaje por refuerzo (MAPPO) con el planificador A*. Tiene línea de tiempo, velocidades, cámaras cinemática, libre, cenital y de seguimiento, estelas y contador de choques.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+/* VOICE: sereno, técnico, para público general; el vuelo manda, la interfaz acompaña.
+   IDEA: la pantalla de un operador de vuelo sobre una toma aérea real (HUD de cabina).
+   PICTURE: la escena 3D a pantalla completa; paneles de vidrio oscuro flotan en los bordes.
+   COLOUR and TYPE: vidrio grafito, texto blanco, celeste aeronáutico de acento; Barlow.
+   LAYOUT: título y escenas arriba a la izquierda, datos del vuelo a la derecha, línea de tiempo abajo. */
+:root{color-scheme:dark;--glass:rgba(14,18,24,.74);--line:rgba(255,255,255,.14);--ink:#f4f6f8;--ink2:#b7c0ca;--acc:#59c8ff;--bad:#ff5a5a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b0f14;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{position:fixed;background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px}
+#top{left:16px;top:16px;max-width:min(560px,calc(100% - 32px));padding:14px 16px}
+h1{font:700 clamp(20px,2.4vw,28px)/1.08 "Barlow Semi Condensed",Barlow,sans-serif;margin:0 0 4px;text-wrap:balance}
+#top p{margin:0 0 10px;color:var(--ink2);font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+button,select{font:500 14px Barlow,sans-serif;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:999px;padding:8px 13px;min-height:40px;cursor:pointer}
+button:hover,select:hover{background:rgba(255,255,255,.14)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:#0b0f14;border-color:var(--ink)}
+.seg{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap;align-items:center}
+.seg span{font-size:13px;color:var(--ink2);margin-right:4px}
+#side{right:16px;top:16px;width:300px;padding:14px 16px}
+#side h2{font:700 18px/1.15 "Barlow Semi Condensed",sans-serif;margin:0 0 4px}
+#desc{color:var(--ink2);font-size:14px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.stat b{display:block;font:700 26px/1 "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat small{color:var(--ink2);font-size:13px}
+.stat.bad b{color:var(--bad)}
+#res{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+#res strong{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:var(--ink2)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#bar{left:16px;right:16px;bottom:16px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+#play{width:44px;height:44px;padding:0;border-radius:50%;font-size:17px;flex:none}
+#scrub{flex:1 1 220px;accent-color:var(--acc);height:28px}
+#clock{font:600 15px Barlow,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:92px}
+.tog{display:flex;gap:6px;flex-wrap:wrap}
+.tog button{font-size:13px;padding:6px 11px;min-height:36px}
+#about{max-width:640px;width:calc(100% - 32px);left:50%;top:50%;transform:translate(-50%,-50%);padding:20px 22px;display:none;max-height:80vh;overflow:auto;z-index:5}
+#about.open{display:block}
+#about h2{font:700 22px/1.1 "Barlow Semi Condensed",sans-serif;margin:0 0 10px}
+#about p,#about li{color:var(--ink2);font-size:15px}
+#about a{color:var(--acc)}
+#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:600 16px Barlow,sans-serif;color:var(--ink2);pointer-events:none}
+#flash{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 0 rgba(255,70,70,0);transition:box-shadow .5s}
+#flash.on{box-shadow:inset 0 0 80px 10px rgba(255,70,70,.45);transition:none}
+#cap{display:none;position:fixed;left:28px;bottom:26px;padding:12px 18px}
+#cap b{font:700 26px/1.1 "Barlow Semi Condensed",sans-serif;display:block}
+#cap span{color:var(--ink2);font-size:17px;font-variant-numeric:tabular-nums}
+body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
+@media(max-width:900px){#side{top:auto;right:16px;width:auto;left:16px;padding:10px 14px}#desc,.legend,#res{display:none}.stats{grid-template-columns:repeat(4,1fr)}.stat b{font-size:20px}}
+@media(max-width:600px){#top p{display:none}#top{padding:10px 12px}button,select{padding:6px 10px;min-height:38px;font-size:13px}#bar{padding:8px}.tog button{min-height:34px}.stat small{font-size:12px}}
+@media(prefers-reduced-motion:reduce){#flash{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Escena 3D del enjambre de drones"></canvas>
+<div id="load">Cargando la escena…</div>
+<div id="flash"></div>
+
+<section id="top" class="panel">
+  <h1>Enjambre de drones en un entorno realista</h1>
+  <p>Vuelos reales de la simulación física 3D del Trabajo Final: las políticas aprendidas deciden y PyBullet vuela los drones con viento, inercia y choques.</p>
+  <div class="chips" id="chips" role="group" aria-label="Escena"></div>
+  <div class="seg" id="seg" role="group" aria-label="Método"></div>
+</section>
+
+<aside id="side" class="panel" aria-live="polite">
+  <h2 id="title">—</h2>
+  <p id="desc"></p>
+  <div class="stats">
+    <div class="stat"><b id="sT">0,0 s</b><small>tiempo de vuelo</small></div>
+    <div class="stat"><b id="sM">0/0</b><small>drones en su meta</small></div>
+    <div class="stat" id="stC"><b id="sC">0</b><small>choques</small></div>
+    <div class="stat"><b id="sW">1,5</b><small>viento σ (m/s²)</small></div>
+  </div>
+  <div id="res"></div>
+  <div class="legend">
+    <span><i style="background:#59c8ff"></i>dron del enjambre</span>
+    <span><i style="background:transparent;border:2px solid #fff"></i>aro = meta</span>
+    <span><i style="background:#e8423f"></i>aeronave ajena (obstáculo móvil)</span>
+  </div>
+</aside>
+
+<nav id="bar" class="panel" aria-label="Reproducción">
+  <button id="play" aria-label="Pausar">❚❚</button>
+  <input id="scrub" type="range" min="0" max="1" step="0.05" value="0" aria-label="Línea de tiempo">
+  <span id="clock">0,0 / 0,0 s</span>
+  <select id="speed" aria-label="Velocidad"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  <select id="cam" aria-label="Cámara"><option value="cine">Cámara cinemática</option><option value="libre">Cámara libre</option><option value="seguir">Seguir un dron</option><option value="cenital">Vista cenital</option></select>
+  <div class="tog">
+    <button id="tTrail" aria-pressed="true">Estelas</button>
+    <button id="tGrid" aria-pressed="false">Grilla de 2 m</button>
+    <button id="tZone" aria-pressed="false">Zonas de choque</button>
+    <button id="tReal" aria-pressed="false">Tamaño real</button>
+    <button id="tInfo">Qué estoy viendo</button>
+  </div>
+</nav>
+
+<div id="about" class="panel" role="dialog" aria-modal="true" aria-labelledby="abH">
+  <h2 id="abH">Qué estás viendo</h2>
+  <p>Cada escena es un episodio real del simulador del Trabajo Final, sin animación inventada. Las políticas entrenadas con aprendizaje por refuerzo (MAPPO con pista del mapa y recompensa por tiempo) o el planificador A* reactivo eligen, cada 1,2 s, a qué celda de 2 m ir. Después, la capa física 3D (PyBullet, <code>swarm/fisica3d.py</code>) vuela cada dron hacia esa celda con un controlador de posición, ráfagas de viento, arrastre y choques físicos. El visor dibuja las posiciones que grabó PyBullet, 10 por segundo.</p>
+  <ul>
+    <li>Logística urbana y show de luces: episodios típicos de la evaluación en 3D (viento σ = 1,5 m/s²; tiempo y choques cercanos a la mediana de 100 episodios). DRL y A* vuelan el mismo episodio, con la misma semilla.</li>
+    <li>16 drones y búsqueda y rescate: demostraciones; esos escenarios no se evaluaron en 3D.</li>
+    <li>Los obstáculos fijos se dibujan como edificios o árboles. En la física son columnas con la misma base (1,9 × 1,9 m) y la misma altura.</li>
+    <li>Por defecto los drones se dibujan al doble de tamaño para que se vean; “Tamaño real” los muestra con su radio físico de 25 cm.</li>
+    <li>La ciudad, el parque y el bosque que rodean la zona de vuelo son decorado.</li>
+  </ul>
+  <p>Código y resultados: <a href="https://github.com/solsalasdata-arch/drone-swarm-r1">github.com/solsalasdata-arch/drone-swarm-r1</a></p>
+  <button id="abClose">Cerrar</button>
+</div>
+
+<div id="cap" class="panel"><b id="capT"></b><span id="capS"></span></div>
+
+<script type="module">
+import * as T from './vendor/three-bundle.js';
+{
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 1) => x.toLocaleString('es-AR', {minimumFractionDigits: d, maximumFractionDigits: d});
+const COLORS = ['#3d9bff', '#14d3a0', '#ffc233', '#a98bff', '#ff7eb6', '#7be05a', '#ff8a3d', '#5ee0ff', '#ffffff', '#c3e86b', '#ff5ec4', '#79a6ff', '#ffd98a', '#6fffc8', '#d7a1ff', '#ffa98a'];
+const GROUPS = [
+  {k: 'logistica', label: 'Logística urbana', drl: 'logistica-drl', astar: 'logistica-astar'},
+  {k: 'show', label: 'Show de luces', drl: 'show-drl', astar: 'show-astar'},
+  {k: 'escala16', label: '16 drones', drl: 'escala16-drl'},
+  {k: 'rescate', label: 'Búsqueda y rescate', drl: 'rescate-drl'},
+];
+const REC = new URLSearchParams(location.search).has('grabar');
+if (REC) document.body.classList.add('rec');
+
+// ---------- renderer ----------
+const canvas = $('c');
+const renderer = new T.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: REC});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+const camera = new T.PerspectiveCamera(50, 1, 0.1, 2500);
+const controls = new T.OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495;
+const composer = new T.EffectComposer(renderer);
+let scene = new T.Scene();
+const rpass = new T.RenderPass(scene, camera); composer.addPass(rpass);
+const bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.9, 0.55, 0.25); composer.addPass(bloom);
+composer.addPass(new T.OutputPass());
+const pmrem = new T.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  $('side').style.bottom = w <= 900 ? `${$('bar').offsetHeight + 24}px` : '';
+}
+addEventListener('resize', resize);
+
+// ---------- deterministic RNG and procedural textures ----------
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function canvasTex(w, h, draw, repeat = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
+  return t;
+}
+function noise(g, w, h, base, amp, n, r) { g.fillStyle = base; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { const v = (r() - 0.5) * amp; g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v)})`; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } }
+const TX = {};
+function textures() {
+  if (TX.done) return TX;
+  const r = rng(7);
+  TX.asphalt = canvasTex(256, 256, (g, w, h) => noise(g, w, h, '#45484d', 0.18, 9000, r));
+  TX.paving = canvasTex(256, 256, (g, w, h) => { noise(g, w, h, '#b9b3a8', 0.12, 6000, r); g.strokeStyle = 'rgba(70,60,50,.35)'; g.lineWidth = 3; g.strokeRect(0, 0, w, h); g.lineWidth = 1; g.strokeRect(w / 2, 0, 0.1, h); g.strokeRect(0, h / 2, w, 0.1); });
+  TX.grass = canvasTex(256, 256, (g, w, h) => noise(g, w, h, '#4f7a35', 0.25, 14000, r));
+  TX.roof = canvasTex(128, 128, (g, w, h) => noise(g, w, h, '#6a6c70', 0.2, 3000, r));
+  const fac = (lit) => canvasTex(512, 768, (g, w, h) => {
+    g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, w, h);
+    const bw = w / 8, bh = h / 8;
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      const x = i * bw + bw * 0.18, y = j * bh + bh * 0.22, ww = bw * 0.64, hh = bh * 0.56;
+      if (lit) { if (r() < 0.38) { g.fillStyle = r() < 0.7 ? '#ffd9a0' : '#cfe6ff'; g.fillRect(x, y, ww, hh); } }
+      else { const gr = g.createLinearGradient(x, y, x, y + hh); gr.addColorStop(0, '#2c3b4c'); gr.addColorStop(1, '#5f7a94'); g.fillStyle = gr; g.fillRect(x, y, ww, hh); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, y + hh, ww, 2); }
+    }
+  });
+  TX.facade = fac(false); TX.lit = fac(true);
+  TX.done = true; return TX;
+}
+// Box whose side UVs follow metres: one texture tile = 8 bays of 2 m × 8 floors of 3 m
+function building(w, h, d, mats) {
+  const g = new T.BoxGeometry(w, h, d), uv = g.attributes.uv;
+  const sides = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
+    const k = f * 4 + v, [a, b] = sides[f];
+    uv.setXY(k, uv.getX(k) * (f === 2 || f === 3 ? a / 8 : a / 16), uv.getY(k) * (f === 2 || f === 3 ? b / 8 : b / 24));
+  }
+  const m = new T.Mesh(g, mats); m.castShadow = m.receiveShadow = true; return m;
+}
+
+// ---------- models ----------
+function droneModel(color, scale) {
+  const g = new T.Group(), c = new T.Color(color);
+  const dark = new T.MeshStandardMaterial({color: 0x23272d, roughness: 0.45, metalness: 0.5});
+  const shell = new T.MeshStandardMaterial({color: c, roughness: 0.35, metalness: 0.2});
+  const body = new T.Mesh(new T.BoxGeometry(0.17, 0.055, 0.2), dark); g.add(body);
+  const top = new T.Mesh(new T.SphereGeometry(0.075, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), shell); top.scale.set(1, 0.55, 1.25); top.position.y = 0.025; g.add(top);
+  const props = [];
+  for (let k = 0; k < 4; k++) {
+    const a = Math.PI / 4 + k * Math.PI / 2, x = Math.cos(a) * 0.175, z = Math.sin(a) * 0.175;
+    const arm = new T.Mesh(new T.BoxGeometry(0.25, 0.018, 0.024), dark); arm.position.set(x / 2, 0, z / 2); arm.rotation.y = -a; g.add(arm);
+    const mot = new T.Mesh(new T.CylinderGeometry(0.022, 0.026, 0.04, 12), dark); mot.position.set(x, 0.02, z); g.add(mot);
+    const disc = new T.Mesh(new T.CircleGeometry(0.085, 24), new T.MeshBasicMaterial({color: 0xdde3ea, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false}));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(x, 0.045, z); g.add(disc);
+    const blade = new T.Mesh(new T.BoxGeometry(0.17, 0.004, 0.018), new T.MeshStandardMaterial({color: 0x15181c})); blade.position.set(x, 0.046, z); g.add(blade); props.push(blade);
+    const leg = new T.Mesh(new T.CylinderGeometry(0.005, 0.005, 0.07, 6), dark); leg.position.set(x * 0.45, -0.05, z * 0.45); g.add(leg);
+  }
+  const led = new T.Mesh(new T.SphereGeometry(0.03, 12, 8), new T.MeshStandardMaterial({color: c, emissive: c, emissiveIntensity: 3}));
+  led.position.y = -0.035; g.add(led);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.scale.setScalar(scale);
+  g.userData = {props, led, shell};
+  return g;
+}
+
+// ---------- worlds ----------
+function addSkyDay(sc, elev, azim, cloud) {
+  const sky = new T.Sky(); sky.scale.setScalar(2000);
+  const u = sky.material.uniforms; u.turbidity.value = 4; u.rayleigh.value = 1.4; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.85;
+  if (u.cloudCoverage) { u.cloudCoverage.value = cloud; u.cloudDensity.value = 0.5; }
+  const sun = new T.Vector3().setFromSphericalCoords(1, T.MathUtils.degToRad(90 - elev), T.MathUtils.degToRad(azim));
+  u.sunPosition.value.copy(sun); sc.add(sky); sc.userData.sky = sky;
+  return sun;
+}
+function sunLight(sc, dir, L, color, intensity) {
+  const d = new T.DirectionalLight(color, intensity); d.position.copy(dir).multiplyScalar(L * 2.2);
+  d.castShadow = true; d.shadow.mapSize.set(2048, 2048);
+  const s = d.shadow.camera; s.left = s.bottom = -L * 0.95; s.right = s.top = L * 0.95; s.near = 1; s.far = L * 5; d.shadow.bias = -0.0004; d.shadow.normalBias = 0.02;
+  sc.add(d); sc.add(d.target); return d;
+}
+function ground(sc, tex, size, rep, y = 0, color = 0xffffff) {
+  const t = tex.clone(); t.needsUpdate = true; t.repeat.set(rep, rep);
+  const m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshStandardMaterial({map: t, color, roughness: 0.95}));
+  m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true; sc.add(m); return m;
+}
+function treeMeshes(count, kind) {
+  const trunk = new T.InstancedMesh(new T.CylinderGeometry(0.12, 0.18, 1, 7), new T.MeshStandardMaterial({color: 0x5b4330, roughness: 1}), count);
+  const geo = kind === 'pino' ? new T.ConeGeometry(1, 1, 8) : new T.IcosahedronGeometry(1, 1);
+  const crown = new T.InstancedMesh(geo, new T.MeshStandardMaterial({color: kind === 'pino' ? 0x2f5b34 : 0x4c7d3a, roughness: 0.9, flatShading: true}), count);
+  trunk.castShadow = crown.castShadow = true; crown.receiveShadow = true;
+  return {trunk, crown, i: 0, m: new T.Matrix4(), q: new T.Quaternion(), add(x, z, h, w, sc) {
+    const k = this.i++; const th = kind === 'pino' ? h * 0.25 : h * 0.45;
+    this.m.compose(new T.Vector3(x, th / 2, z), this.q, new T.Vector3(1, th, 1)); trunk.setMatrixAt(k, this.m);
+    const ch = h - th * (kind === 'pino' ? 0.6 : 0.4);
+    this.m.compose(new T.Vector3(x, h - ch / 2, z), this.q, new T.Vector3(w / 2, kind === 'pino' ? ch : ch / 2, w / 2)); crown.setMatrixAt(k, this.m);
+  }};
+}
+
+function buildWorld(S) {
+  const tx = textures(), sc = new T.Scene(), L = S.lado_m, H = L / 2, theme = S.ambiente;
+  sc.environment = envTex; sc.environmentIntensity = theme === 'noche' ? 0.08 : 0.35;
+  const r = rng(S.semilla);
+  const world = (x, y, z) => new T.Vector3(x - H, z, -(y - H));
+  sc.userData.world = world;
+  const night = theme === 'noche';
+  // light and sky
+  if (night) {
+    sc.background = new T.Color(0x060a16); sc.fog = new T.FogExp2(0x0a1022, 0.006);
+    const stars = new T.BufferGeometry(), pts = [];
+    for (let i = 0; i < 2500; i++) { const v = new T.Vector3().setFromSphericalCoords(900, Math.acos(r() * 0.95), r() * Math.PI * 2); pts.push(v.x, Math.abs(v.y) + 40, v.z); }
+    stars.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
+    sc.add(new T.Points(stars, new T.PointsMaterial({color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false})));
+    sc.add(new T.HemisphereLight(0x3a4a7a, 0x0b0d12, 0.5));
+    sunLight(sc, new T.Vector3(-0.4, 0.8, 0.3).normalize(), L + 20, 0x9fb4ff, 0.35);
+  } else {
+    const dir = addSkyDay(sc, theme === 'bosque' ? 24 : 38, theme === 'bosque' ? 140 : 210, theme === 'bosque' ? 0.55 : 0.35);
+    sc.fog = new T.Fog(theme === 'bosque' ? 0xb9c7cf : 0xc9d6e2, 60, theme === 'bosque' ? 420 : 650);
+    sc.add(new T.HemisphereLight(0xcfe3ff, 0x6b5f4f, theme === 'bosque' ? 1.1 : 0.9));
+    sunLight(sc, dir, L + 20, 0xfff1dc, theme === 'bosque' ? 2.2 : 3.0);
+  }
+  // ground and flight zone
+  if (theme === 'ciudad') {
+    ground(sc, tx.asphalt, 1400, 220);
+    const pz = ground(sc, tx.paving, L + 8, (L + 8) / 4, 0.02);
+    // surrounding blocks
+    const P = 36, B = 26, free = H + 10;
+    const wall = [0xe6dfd2, 0xcfd6dd, 0xd9c3a5, 0xb8bec6, 0xe9e3da, 0xa8b3bd].map(c => new T.MeshStandardMaterial({color: c, map: tx.facade, roughness: 0.8, metalness: 0.05}));
+    const roofM = new T.MeshStandardMaterial({map: tx.roof, roughness: 1});
+    const side = new T.MeshStandardMaterial({color: 0xcac6be, roughness: 0.9});
+    const trees = treeMeshes(500, 'copa');
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+      const cx = i * P, cz = j * P;
+      if (Math.max(Math.abs(cx), Math.abs(cz)) - B / 2 < free) continue;
+      const walk = new T.Mesh(new T.BoxGeometry(B, 0.18, B), side); walk.position.set(cx, 0.09, cz); walk.receiveShadow = true; sc.add(walk);
+      const dist = Math.hypot(cx, cz);
+      if (r() < 0.12) { for (let k = 0; k < 9; k++) trees.add(cx + (r() - 0.5) * B * 0.8, cz + (r() - 0.5) * B * 0.8, 5 + r() * 4, 3 + r() * 2); continue; }
+      for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        if (r() < 0.12) continue;
+        const w = 9 + r() * 3, d = 9 + r() * 3, h = 9 + r() * (dist < 90 ? 22 : 45);
+        const wm = wall[(r() * 6) | 0], m = building(w, h, d, [wm, wm, roofM, roofM, wm, wm]);
+        m.position.set(cx + ox * B / 4, h / 2 + 0.18, cz + oz * B / 4); sc.add(m);
+      }
+      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; trees.add(cx + Math.cos(a) * (B / 2 - 1), cz + Math.sin(a) * (B / 2 - 1), 5 + r() * 2, 2.6); }
+    }
+    trees.trunk.count = trees.crown.count = trees.i; sc.add(trees.trunk, trees.crown);
+    // obstacles: small buildings with the same footprint and height as the physics columns
+    for (const [x, y, h] of S.columnas) {
+      const wm = wall[(r() * 6) | 0];
+      const m = building(1.88, h, 1.88, [wm, wm, roofM, roofM, wm, wm]); m.position.copy(world(x, y, h / 2)); sc.add(m);
+      const ac = new T.Mesh(new T.BoxGeometry(0.6, 0.35, 0.5), side); ac.position.copy(world(x + (r() - 0.5) * 0.6, y + (r() - 0.5) * 0.6, h + 0.17)); ac.castShadow = true; sc.add(ac);
+    }
+    // cars on the streets
+    const cars = new T.InstancedMesh(new T.BoxGeometry(1.8, 1.3, 4.2), new T.MeshStandardMaterial({roughness: 0.4, metalness: 0.6}), 60);
+    const lanes = [];
+    for (let k = 0; k < 60; k++) { const along = r() < 0.5, line = (Math.round((r() - 0.5) * 8) + 0.5) * P, dir = r() < 0.5 ? 1 : -1; lanes.push({along, line: line + dir * 2.2, dir, s: (r() - 0.5) * 300, v: 6 + r() * 6}); cars.setColorAt(k, new T.Color().setHSL(r(), 0.4, 0.35 + r() * 0.3)); }
+    cars.castShadow = true; sc.add(cars); sc.userData.cars = {cars, lanes, m: new T.Matrix4(), q: new T.Quaternion()};
+  } else if (night) {
+    ground(sc, tx.grass, 1400, 260, 0, 0x2b3a2a);
+    ground(sc, tx.paving, L + 8, (L + 8) / 4, 0.02, 0x7a7f88);
+    // skyline with lit windows
+    const wl = new T.MeshStandardMaterial({color: 0x1a1f29, emissive: 0xffffff, emissiveMap: tx.lit, emissiveIntensity: 1.2, map: tx.facade, roughness: 0.9});
+    const roofN = new T.MeshStandardMaterial({color: 0x111318});
+    for (let k = 0; k < 140; k++) {
+      const a = r() * Math.PI * 2, d = 140 + r() * 260, w = 12 + r() * 16, h = 15 + r() * 70;
+      const m = building(w, h, w, [wl, wl, roofN, roofN, wl, wl]); m.castShadow = false; m.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d); sc.add(m);
+    }
+    const trees = treeMeshes(220 + S.columnas.length, 'copa');
+    for (let k = 0; k < 220; k++) { const a = r() * Math.PI * 2, d = H + 14 + r() * 90; trees.add(Math.cos(a) * d, Math.sin(a) * d, 5 + r() * 5, 3 + r() * 2); }
+    for (const [x, y, h] of S.columnas) { const p = world(x, y, 0); trees.add(p.x, p.z, h, 1.88); }
+    trees.trunk.count = trees.crown.count = trees.i; sc.add(trees.trunk, trees.crown);
+    // park lamps around the plaza
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, x = Math.cos(a) * (H + 7), z = Math.sin(a) * (H + 7);
+      const post = new T.Mesh(new T.CylinderGeometry(0.06, 0.08, 4, 8), new T.MeshStandardMaterial({color: 0x222}));
+      post.position.set(x, 2, z); sc.add(post);
+      const bulb = new T.Mesh(new T.SphereGeometry(0.22, 12, 8), new T.MeshStandardMaterial({color: 0xffe2b0, emissive: 0xffcf8a, emissiveIntensity: 2})); bulb.position.set(x, 4.1, z); sc.add(bulb);
+      const pl = new T.PointLight(0xffc98a, 14, 16, 2); pl.position.set(x, 4, z); sc.add(pl);
+    }
+  } else { // bosque
+    ground(sc, tx.grass, 1400, 240);
+    const clr = ground(sc, tx.grass, L + 6, (L + 6) / 6, 0.02, 0xb8c98a);
+    const trees = treeMeshes(1400 + S.columnas.length, 'pino');
+    for (let k = 0; k < 1400; k++) { const a = r() * Math.PI * 2, d = H + 6 + Math.pow(r(), 0.7) * 170; trees.add(Math.cos(a) * d, Math.sin(a) * d, 7 + r() * 9, 2.4 + r() * 1.8); }
+    for (const [x, y, h] of S.columnas) { const p = world(x, y, 0); trees.add(p.x, p.z, h, 1.88); }
+    trees.trunk.count = trees.crown.count = trees.i; sc.add(trees.trunk, trees.crown);
+    const hillM = new T.MeshStandardMaterial({color: 0x5f7a55, roughness: 1, flatShading: true});
+    for (let k = 0; k < 18; k++) { const a = k / 18 * Math.PI * 2 + r() * 0.2, d = 420 + r() * 120, h = 60 + r() * 120; const m = new T.Mesh(new T.ConeGeometry(110 + r() * 80, h, 7), hillM); m.position.set(Math.cos(a) * d, h / 2 - 5, Math.sin(a) * d); sc.add(m); }
+    const rockM = new T.MeshStandardMaterial({color: 0x8a8780, roughness: 1, flatShading: true});
+    for (let k = 0; k < 40; k++) { const a = r() * Math.PI * 2, d = H + 2 + r() * 30, s = 0.3 + r() * 0.8; const m = new T.Mesh(new T.DodecahedronGeometry(s, 0), rockM); m.position.set(Math.cos(a) * d, s * 0.4, Math.sin(a) * d); m.castShadow = true; sc.add(m); }
+    // person waiting for rescue marker: a bright tarp at the centre of the square formation
+    const c = S.metas.reduce((a, g) => [a[0] + g[0] / S.metas.length, a[1] + g[1] / S.metas.length], [0, 0]);
+    const tarp = new T.Mesh(new T.PlaneGeometry(1.4, 1.4), new T.MeshStandardMaterial({color: 0xff6a00, roughness: 0.7}));
+    tarp.rotation.x = -Math.PI / 2; tarp.position.copy(world(c[0], c[1], 0.04)); sc.add(tarp);
+  }
+  // grid overlay of 2 m cells
+  const grid = new T.GridHelper(L, L / S.celda_m, 0xffffff, 0xffffff);
+  grid.material.transparent = true; grid.material.opacity = night ? 0.18 : 0.35; grid.position.y = 0.05; grid.visible = state.grid; sc.add(grid);
+  sc.userData.grid = grid;
+  return sc;
+}
+
+// ---------- scene state ----------
+const state = {S: null, t: 0, playing: true, speed: 1, cam: 'cine', trail: true, grid: false, zone: false, real: false, follow: 0, group: 'logistica', method: 'drl'};
+let D = null; // runtime data of the loaded scene
+
+function prepare(S) {
+  const n = S.inicios.length, m = S.cuadros[0][2].length, K = S.cuadros.length;
+  const t = new Float32Array(K), P = new Float32Array(K * n * 3), M = new Float32Array(K * m * 3);
+  S.cuadros.forEach(([tt, pos, mov], k) => { t[k] = tt; pos.forEach((p, i) => P.set(p, (k * n + i) * 3)); mov.forEach((p, i) => M.set(p, (k * m + i) * 3)); });
+  // horizontal acceleration for tilt (central differences, smoothed)
+  const A = new Float32Array(K * n * 2);
+  for (let k = 1; k < K - 1; k++) for (let i = 0; i < n; i++) for (let a = 0; a < 2; a++) {
+    const q = (kk) => P[(kk * n + i) * 3 + a];
+    const dt = Math.max(1e-3, (t[k + 1] - t[k - 1]) / 2);
+    A[(k * n + i) * 2 + a] = (q(k + 1) - 2 * q(k) + q(k - 1)) / (dt * dt);
+  }
+  return {n, m, K, t, P, M, A, dur: t[K - 1]};
+}
+function frameAt(time) { const t = D.t; let lo = 0, hi = D.K - 1; if (time >= t[hi]) return [hi, hi, 0]; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (t[mid] <= time) lo = mid; else hi = mid; } return [lo, hi, (time - t[lo]) / Math.max(1e-6, t[hi] - t[lo])]; }
+function lerp3(arr, cnt, k0, k1, f, i) { const a = (k0 * cnt + i) * 3, b = (k1 * cnt + i) * 3; return [arr[a] + (arr[b] - arr[a]) * f, arr[a + 1] + (arr[b + 1] - arr[a + 1]) * f, arr[a + 2] + (arr[b + 2] - arr[a + 2]) * f]; }
+
+const cache = {};
+async function fetchScene(id) {
+  if (cache[id]) return cache[id];
+  const res = await fetch(`escenas3d/${id}.json`);
+  if (!res.ok) throw new Error(res.status);
+  const reader = res.body.getReader(); let got = 0; const parts = [];
+  for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `Cargando la escena… ${Math.round(got / 1024)} KB`; }
+  const S = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+  return (cache[id] = S);
+}
+
+async function load(id, keepTime = false) {
+  $('load').style.display = 'block';
+  let S;
+  try { S = await fetchScene(id); } catch (e) { $('load').textContent = 'No se pudo cargar la escena. Abrí la página desde un servidor web (por ejemplo, GitHub Pages).'; return; }
+  $('load').style.display = 'none';
+  const sameWorld = state.S && state.S.escenario === S.escenario && state.S.ambiente === S.ambiente && state.S.semilla === S.semilla;
+  const prevT = state.t;
+  state.S = S; D = prepare(S);
+  if (!sameWorld) { disposeScene(scene); scene = buildWorld(S); rpass.scene = scene; bloom.enabled = S.ambiente === 'noche'; bloom.strength = 0.85; resetCamera(); }
+  else { scene.remove(...scene.userData.dyn); }
+  buildDynamic(S);
+  state.t = keepTime ? Math.min(prevT, D.dur) : 0;
+  state.lastT = state.t; state.follow = 0;
+  $('scrub').max = D.dur.toFixed(2);
+  $('title').textContent = S.titulo; $('desc').textContent = S.descripcion;
+  $('sW').textContent = fmt(S.viento_sigma);
+  const m = S.metricas;
+  $('res').innerHTML = '';
+  const res = document.createElement('span');
+  res.innerHTML = `<strong></strong> · ${S.politica.startsWith('A*') ? 'A* reactivo' : 'MAPPO'} · semilla ${S.semilla}`;
+  res.querySelector('strong').textContent = m.exito ? `Misión completa en ${fmt(m.tiempo_s)} s, ${m.colisiones} ${m.colisiones === 1 ? 'choque' : 'choques'}` : `No completó la misión (${Math.round(m.fraccion_en_meta * 100)}% en meta)`;
+  $('res').append(res);
+  $('capT').textContent = S.titulo;
+}
+function disposeScene(sc) { sc.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+
+function buildDynamic(S) {
+  const world = scene.userData.world, dyn = [];
+  const sc = state.real ? 1 : 2, night = S.ambiente === 'noche';
+  D.drones = S.inicios.map((_, i) => { const g = droneModel(COLORS[i % COLORS.length], sc); dyn.push(g); return g; });
+  if (night && D.n <= 8) D.drones.forEach((g, i) => { const l = new T.PointLight(COLORS[i % COLORS.length], 3, 7, 2); l.position.y = -0.1; g.add(l); });
+  if (night) D.drones.forEach(g => { g.userData.led.scale.setScalar(2.2); g.userData.led.material.emissiveIntensity = 6; });
+  D.movers = Array.from({length: D.m}, () => {
+    const g = droneModel('#e8423f', S.radio_movil_m / 0.25 * 0.8);
+    g.userData.led.material.color.set('#ff2020'); g.userData.led.material.emissive.set('#ff2020');
+    const zone = new T.Mesh(new T.SphereGeometry(S.radio_movil_m / (S.radio_movil_m / 0.25 * 0.8), 20, 14), new T.MeshBasicMaterial({color: 0xff3b3b, transparent: true, opacity: 0.16, depthWrite: false}));
+    zone.visible = state.zone; g.add(zone); g.userData.zone = zone; dyn.push(g); return g;
+  });
+  D.drones.forEach(g => { const z = new T.Mesh(new T.SphereGeometry(S.radio_dron_m / sc, 16, 10), new T.MeshBasicMaterial({color: 0x59c8ff, transparent: true, opacity: 0.2, depthWrite: false})); z.visible = state.zone; g.add(z); g.userData.zone = z; });
+  // goals: ring at flight height, pad and beam on the ground
+  D.rings = S.metas.map((p, i) => {
+    const c = new T.Color(COLORS[i % COLORS.length]);
+    const ring = new T.Mesh(new T.TorusGeometry(0.5, 0.035, 8, 40), new T.MeshStandardMaterial({color: c, emissive: c, emissiveIntensity: night ? 2.5 : 0.6, transparent: true, opacity: 0.85}));
+    ring.rotation.x = Math.PI / 2; ring.position.copy(world(...p)); dyn.push(ring);
+    const pad = new T.Mesh(new T.RingGeometry(0.35, 0.55, 32), new T.MeshBasicMaterial({color: c, transparent: true, opacity: 0.55, depthWrite: false}));
+    pad.rotation.x = -Math.PI / 2; pad.position.copy(world(p[0], p[1], 0.06)); dyn.push(pad);
+    const beam = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, p[2], 6), new T.MeshBasicMaterial({color: c, transparent: true, opacity: 0.35}));
+    beam.position.copy(world(p[0], p[1], p[2] / 2)); dyn.push(beam);
+    return ring;
+  });
+  // trails: a thin tube along the recorded path, one segment per recorded frame (drawRange grows with time)
+  D.trails = D.drones.map((_, i) => {
+    const pts = [];
+    for (let k = 0; k < D.K; k++) { const b = (k * D.n + i) * 3; pts.push(world(D.P[b], D.P[b + 1], D.P[b + 2])); }
+    const curve = new T.Curve();
+    curve.getPoint = (u, out = new T.Vector3()) => { const x = u * (D.K - 1), k = Math.min(D.K - 2, Math.floor(x)); return out.copy(pts[k]).lerp(pts[k + 1], x - k); };
+    curve.getPointAt = curve.getPoint;
+    curve.getTangentAt = (u, out = new T.Vector3()) => { const k = Math.min(D.K - 2, Math.floor(u * (D.K - 1))); out.subVectors(pts[k + 1], pts[k]); if (out.lengthSq() < 1e-8) out.set(0, 1, 0); return out.normalize(); };
+    const g = new T.TubeGeometry(curve, D.K - 1, 0.035, 5, false);
+    const c = new T.Color(COLORS[i % COLORS.length]);
+    const ln = new T.Mesh(g, new T.MeshBasicMaterial({color: c, transparent: true, opacity: night ? 0.95 : 0.75}));
+    ln.userData.per = 5 * 6; ln.visible = state.trail; dyn.push(ln); return ln;
+  });
+  // number badges that stay visible through buildings and trees
+  D.drones.forEach((g, i) => {
+    const tex = canvasTex(64, 64, (x, w, h) => { x.fillStyle = COLORS[i % COLORS.length]; x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill(); x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#0b0f14'; x.font = '700 30px Barlow, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i + 1), 32, 34); }, false);
+    const sp = new T.Sprite(new T.SpriteMaterial({map: tex, depthTest: false, sizeAttenuation: false, transparent: true}));
+    sp.scale.setScalar(D.n > 8 ? 0.022 : 0.03); sp.renderOrder = 10; sp.position.y = 0.32; g.add(sp);
+  });
+  D.bursts = [];
+  scene.add(...dyn); scene.userData.dyn = dyn;
+}
+
+// ---------- camera ----------
+function resetCamera() {
+  const L = state.S.lado_m;
+  camera.position.set(L * 0.55, L * 0.3 + 4, L * 0.6); controls.target.set(0, 2, 0); controls.update();
+}
+const tmp = new T.Vector3(), camGoal = new T.Vector3(), lookGoal = new T.Vector3();
+function updateCamera(dt, clock) {
+  const L = state.S.lado_m, world = scene.userData.world;
+  controls.enabled = state.cam === 'libre';
+  if (state.cam === 'libre') { controls.update(); return; }
+  if (state.cam === 'cine') {
+    const city = state.S.ambiente === 'ciudad', a = clock * 0.06 + 0.6, z = Math.max(1, 1.3 / camera.aspect) ** 0.6, R = (L * (city ? 0.7 : 0.62) + 5) * z;
+    camGoal.set(Math.cos(a) * R, (L * (city ? 0.42 : 0.2) + 4) * z + Math.sin(clock * 0.11) * 1.5, Math.sin(a) * R); lookGoal.set(0, city ? 1 : 2.2, 0);
+  } else if (state.cam === 'cenital') {
+    camGoal.set(0.01, (L * 1.25 + 6) * Math.max(1, 1 / camera.aspect), 0.01); lookGoal.set(0, 0, 0);
+  } else {
+    const g = D.drones[state.follow], p = g.position;
+    const [k0, k1, f] = frameAt(state.t), v0 = lerp3(D.P, D.n, k0, Math.min(k0 + 3, D.K - 1), 0, state.follow), v1 = lerp3(D.P, D.n, Math.min(k0 + 3, D.K - 1), k0, 0, state.follow);
+    tmp.set(v0[0] - v1[0], 0, -(v0[1] - v1[1])); if (tmp.lengthSq() < 0.01) tmp.set(0, 0, -1); tmp.normalize();
+    camGoal.copy(p).addScaledVector(tmp, 3.2 * (state.real ? 0.7 : 1)).add(new T.Vector3(0, 1.4, 0)); lookGoal.copy(p).addScaledVector(tmp, -2);
+  }
+  const k = 1 - Math.exp(-dt * (state.cam === 'seguir' ? 4 : 2.5));
+  camera.position.lerp(camGoal, k); controls.target.lerp(lookGoal, k); camera.lookAt(controls.target);
+}
+
+// ---------- per-frame update ----------
+const flash = $('flash');
+function apply(time, dt, clock) {
+  const S = state.S, world = scene.userData.world, [k0, k1, f] = frameAt(time);
+  let inGoal = 0;
+  for (let i = 0; i < D.n; i++) {
+    const p = lerp3(D.P, D.n, k0, k1, f, i), g = D.drones[i];
+    g.position.copy(world(...p));
+    const ax = D.A[(k0 * D.n + i) * 2], ay = D.A[(k0 * D.n + i) * 2 + 1];
+    g.rotation.z = T.MathUtils.lerp(g.rotation.z, -Math.atan(ax / 9.81) * 0.8, 0.2);
+    g.rotation.x = T.MathUtils.lerp(g.rotation.x, -Math.atan(ay / 9.81) * 0.8, 0.2);
+    const air = p[2] > 0.35;
+    for (const pr of g.userData.props) pr.rotation.y += (air ? 60 : 8) * dt;
+    const arrived = S.llegada_s[i] !== null && S.llegada_s[i] <= time;
+    if (arrived) inGoal++;
+    const ring = D.rings[i]; ring.material.opacity = arrived ? 1 : 0.75; ring.scale.setScalar(arrived ? 1.15 : 1 + Math.sin(clock * 3 + i) * 0.05);
+    ring.rotation.z += dt * 0.6;
+    D.trails[i].geometry.setDrawRange(0, Math.max(0, k0) * D.trails[i].userData.per);
+  }
+  for (let j = 0; j < D.m; j++) {
+    const p = lerp3(D.M, D.m, k0, k1, f, j), g = D.movers[j]; g.position.copy(world(...p));
+    for (const pr of g.userData.props) pr.rotation.y += 50 * dt;
+    g.userData.led.material.emissiveIntensity = (Math.sin(clock * 8 + j) > 0.4) ? 6 : 0.5;
+  }
+  // collisions in (lastT, time]
+  let col = 0;
+  for (const e of S.choques) {
+    if (e.t <= time) col++;
+    if (e.t > state.lastT && e.t <= time && time - state.lastT < 1) {
+      for (const d of e.drones) {
+        const b = new T.Mesh(new T.SphereGeometry(0.5, 20, 14), new T.MeshBasicMaterial({color: 0xff4a3a, transparent: true, opacity: 0.8, depthWrite: false}));
+        b.position.copy(D.drones[d].position); scene.add(b); D.bursts.push({b, age: 0});
+      }
+      if (!REC) { flash.classList.add('on'); setTimeout(() => flash.classList.remove('on'), 60); }
+    }
+  }
+  D.bursts = D.bursts.filter(o => { o.age += dt; o.b.scale.setScalar(1 + o.age * 4); o.b.material.opacity = Math.max(0, 0.8 - o.age * 1.3); if (o.age > 0.7) { scene.remove(o.b); o.b.geometry.dispose(); return false; } return true; });
+  state.lastT = time;
+  // cars
+  const cars = scene.userData.cars;
+  if (cars) cars.lanes.forEach((l, k) => { l.s += l.v * l.dir * dt; if (l.s > 160) l.s = -160; if (l.s < -160) l.s = 160; const x = l.along ? l.s : l.line, z = l.along ? l.line : l.s; if (Math.abs(x) < state.S.lado_m / 2 + 12 && Math.abs(z) < state.S.lado_m / 2 + 12) { cars.m.makeScale(0, 0, 0); } else { cars.q.setFromAxisAngle(new T.Vector3(0, 1, 0), l.along ? Math.PI / 2 : 0); cars.m.compose(new T.Vector3(x, 0.8, z), cars.q, new T.Vector3(1, 1, 1)); } cars.cars.setMatrixAt(k, cars.m); });
+  if (cars) cars.cars.instanceMatrix.needsUpdate = true;
+  // HUD
+  $('sT').textContent = `${fmt(time)} s`; $('sM').textContent = `${inGoal}/${D.n}`; $('sC').textContent = col;
+  $('stC').classList.toggle('bad', col > 0);
+  $('clock').textContent = `${fmt(time)} / ${fmt(D.dur)} s`;
+  if (document.activeElement !== $('scrub')) $('scrub').value = time;
+  $('capS').textContent = `${S.politica.startsWith('A*') ? 'A* reactivo' : 'Aprendizaje por refuerzo (MAPPO)'} · t = ${fmt(time)} s · en meta ${inGoal}/${D.n} · choques ${col}`;
+}
+
+// ---------- loop ----------
+let last = performance.now(), clock = 0, hold = 0;
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+  if (D) {
+    if (state.playing) {
+      state.t += dt * state.speed;
+      if (state.t >= D.dur) { state.t = D.dur; hold += dt; if (hold > 2.5) { state.t = 0; state.lastT = 0; hold = 0; } }
+    }
+    apply(state.t, dt, clock); updateCamera(dt, clock); composer.render();
+  }
+  if (!REC) requestAnimationFrame(tick);
+}
+
+// ---------- UI ----------
+function renderChips() {
+  $('chips').innerHTML = GROUPS.map(g => `<button data-g="${g.k}" aria-pressed="${g.k === state.group}">${g.label}</button>`).join('');
+  const g = GROUPS.find(x => x.k === state.group);
+  $('seg').innerHTML = g.astar ? `<span>Método</span><button data-m="drl" aria-pressed="${state.method === 'drl'}">Aprendizaje por refuerzo</button><button data-m="astar" aria-pressed="${state.method === 'astar'}">A* reactivo</button>` : '';
+}
+function currentId() { const g = GROUPS.find(x => x.k === state.group); return state.method === 'astar' && g.astar ? g.astar : g.drl; }
+$('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.group = b.dataset.g; state.method = 'drl'; renderChips(); location.hash = currentId(); });
+$('seg').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (!b) return; state.method = b.dataset.m; renderChips(); history.replaceState(null, '', '#' + currentId()); load(currentId(), true); });
+$('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '❚❚' : '▶'; $('play').setAttribute('aria-label', state.playing ? 'Pausar' : 'Reproducir'); };
+$('scrub').oninput = e => { state.t = +e.target.value; state.lastT = state.t; };
+$('speed').onchange = e => state.speed = +e.target.value;
+$('cam').onchange = e => { state.cam = e.target.value; if (state.cam === 'seguir') state.follow = (state.follow + 1) % D.n; };
+$('cam').onclick = () => { if (state.cam === 'seguir' && D) state.follow = (state.follow + 1) % D.n; };
+const toggle = (id, key, fn) => $(id).onclick = () => { state[key] = !state[key]; $(id).setAttribute('aria-pressed', state[key]); fn(); };
+toggle('tTrail', 'trail', () => D.trails.forEach(l => l.visible = state.trail));
+toggle('tGrid', 'grid', () => scene.userData.grid.visible = state.grid);
+toggle('tZone', 'zone', () => [...D.drones, ...D.movers].forEach(g => g.userData.zone.visible = state.zone));
+toggle('tReal', 'real', () => { scene.remove(...scene.userData.dyn); buildDynamic(state.S); });
+$('tInfo').onclick = () => $('about').classList.add('open');
+$('abClose').onclick = () => $('about').classList.remove('open');
+addEventListener('keydown', e => { if (e.key === 'Escape') $('about').classList.remove('open'); if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('play').click(); } });
+function route() {
+  const id = location.hash.slice(1);
+  const g = GROUPS.find(x => x.drl === id || x.astar === id) || GROUPS[0];
+  state.group = g.k; state.method = g.astar === id ? 'astar' : 'drl';
+  renderChips(); load(currentId());
+}
+addEventListener('hashchange', route);
+
+// recording hooks (local use with ?grabar): render an exact time with the cinematic camera
+window.__setup = async (id, cam = 'cine') => { state.cam = cam; location.hash = id; await load(id); state.playing = false; resize(); return D.dur; };
+window.__frame = (time, dt) => { clock += dt; apply(time, dt, clock); updateCamera(dt, clock); composer.render(); };
+
+resize();
+if (!REC) { route(); requestAnimationFrame(tick); }
+}
+</script>
+</body>
+</html>

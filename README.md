@@ -2,7 +2,7 @@
 
 Reproducible Deep Reinforcement Learning framework for autonomous single-drone and multi-agent drone swarm path planning, developed for the **B.S. in Data Science Thesis (UCASAL — Universidad Católica de Salta)**. It benchmarks **PPO**, **MAPPO (Centralized Training, Decentralized Execution)**, **IPPO**, and **map-assisted DRL (`+ map`)** against classical **Reactive A\*** and **Fixed-Plan A\*** across static, dynamic, sensor-noisy (GPS + LIDAR + Kalman filter), formation, and unseen generalization scenarios.
 
-**Resources:** [Full Thesis (PDF, ES)](./Drone_Swarm_DRL_Salas.pdf) | [Defense Slides (PDF, ES)](./Presentacion_Sol_Salas.pdf) | [Full Statistical Report (ES)](./RESULTADOS.md) | [Interactive Browser Simulator](./docs/simulador.html) | [Recorded Episode Viewer](./docs/index.html)
+**Resources:** [Full Thesis (PDF, ES)](./Drone_Swarm_DRL_Salas.pdf) | [Defense Slides (PDF, ES)](./Presentacion_Sol_Salas.pdf) | [Full Statistical Report (ES)](./RESULTADOS.md) | [Interactive Browser Simulator](./docs/simulador.html) | [Recorded Episode Viewer](./docs/index.html) | [3D Physics Viewer (City / Night Show / Forest)](./docs/entorno3d.html)
 
 ---
 
@@ -40,6 +40,50 @@ Under noisy GPS (`ruido_gps`), **PPO + map** reduces collisions by **89%** vs. R
 ![Multi-agent swarm comparison](results/figures/comparacion_enjambre.png)
 ![Single-drone comparison](results/figures/comparacion_un_dron.png)
 
+### Stage 2: Swarm Scaling (8 & 16 Drones), Reward Shaping & 3D Physics
+
+#### Zero-Shot Scaling to 8 & 16 Drones (Policies Trained on 4 Drones)
+
+Decentralized MAPPO actors trained exclusively on 4-drone `colaborativo` transfer zero-shot to **8 drones (`16x16`, `escala_8`)** and **16 drones (`20x20`, `escala_16`)** (100 paired episodes, `results/mejoras/`):
+
+| Swarm Size | Method | Team Success | Collisions / Ep | Mission Time (steps) |
+|---:|---|---:|---:|---:|
+| **8 drones** | **MAPPO + map + comm + time (3M steps)** | **97%** | **1.29** (**-77%** vs. A\*, *p* < 0.001) | 40.8 |
+| 8 drones | MAPPO + map + time (`--paso -1.0`) | 96% | 5.20 | 28.8 |
+| 8 drones | Reactive A\* (privileged global state) | 96% | 5.64 | 28.2 |
+| 8 drones | Fixed-Plan A\* | 15% | 228.6 | 80.1 |
+| **16 drones** | **MAPPO + map + comm + time (3M steps)** | **97%** | **4.46** (**-58%** vs. A\*, *p* < 0.001) | 55.8 |
+| 16 drones | MAPPO + map + time (`--paso -1.0`) | **97%** | 11.15 | 39.9 |
+| 16 drones | Reactive A\* (privileged global state) | **97%** | 10.64 | 35.7 |
+| 16 drones | Fixed-Plan A\* | 2% | 749.0 | 108.6 |
+
+- **Light show >80% (H4: 5/5 unseen scenarios):** Increasing the per-step time penalty (`--paso -0.3`) lifts zero-shot `show_luces` success from **79% to 89% / 91% / 94%** across 3 training seeds (mean **91.3%**, McNemar *p* < 0.001). With `--paso -1.0`, 4-drone `colaborativo` mission time drops from **36.0 to 17.0 steps**, matching Reactive A\* (`17.2` steps, *p* = 0.83) while beating Fixed-Plan A\* by **29–64%** across all five swarm scenarios.
+- **3-Seed Ablation (`ablacion.py`):** Static-map hint, per-drone visit memory (removing memory drops `show_luces` from 79.7% to 47.3%), time-penalty reward shaping, and Kalman fusion under noisy GPS deliver the largest gains; centralized critics help zero-shot transfer to `show_luces` (+8.4 pp, *p* = 0.021), while 1-step neighbor intent communication (`--comm`) does not improve success.
+
+![Swarm scaling to 8 and 16 drones](results/figures/escalado_enjambre.png)
+![Stage 2 swarm improvements](results/figures/mejoras_enjambre.png)
+
+#### PyBullet 3D Physics Validation (`swarm/fisica3d.py`)
+
+Trained grid policies are evaluated as high-level planners (1.2 s decision interval) over continuous 3D rigid-body physics in **PyBullet**: 2 m grid cells, 5–10 m obstacle columns, moving spherical obstacles, 1 kg drones at 3 m cruise altitude with a thrust-limited PD controller (max 6 m/s², 3 m/s), Ornstein-Uhlenbeck wind gusts (σ ∈ {0, 1.5, 3.0} m/s²), and contact-based collision detection (`results/fisica3d/`):
+
+| Scenario & Wind (σ m/s²) | Method | Success | Physical Collisions | Mission Time (s) |
+|---|---|---:|---:|---:|
+| `colaborativo`, σ = 0.0 | **MAPPO + map + time (-1.0)** | **99%** | **0.67** (**-41%**, *p* = 0.005) | **19.9** |
+| `colaborativo`, σ = 0.0 | Reactive A\* | 99% | 1.13 | 20.2 |
+| `colaborativo`, σ = 1.5 | **MAPPO + map + time (-1.0)** | **99%** | **0.68** | **20.1** |
+| `colaborativo`, σ = 1.5 | Reactive A\* | 100% | 1.17 | 19.5 |
+| `colaborativo`, σ = 3.0 | MAPPO + map + time (-1.0) | 96% | 5.43 | 30.7 |
+| `colaborativo`, σ = 3.0 | Reactive A\* | 100% | 4.29 | 25.4 |
+| `show_luces`, σ = 0.0 | **MAPPO + map + time (-0.3)** | 93% | **1.07** (**-55%**, *p* < 0.001) | 39.8 |
+| `show_luces`, σ = 0.0 | MAPPO + map + time (-1.0) | **100%** | 1.96 | 25.2 |
+| `show_luces`, σ = 0.0 | Reactive A\* | 99% | 2.40 | 22.0 |
+
+Policies trained on the 2D grid transfer directly to inertia and moderate wind (σ = 1.5 m/s²), matching Reactive A\* in mission time with fewer physical contacts; under strong wind (σ = 3.0 m/s²), DRL degrades more than privileged Reactive A\*.
+
+![PyBullet 3D physics validation](results/figures/fisica3d.png)
+![3-seed ablation study](results/figures/ablacion.png)
+
 ---
 
 ## Architecture Overview
@@ -72,18 +116,19 @@ Under noisy GPS (`ruido_gps`), **PPO + map** reduces collisions by **89%** vs. R
 
 | Component | Path | Description |
 |---|---|---|
-| Core simulator | `swarm/core.py` | `GridSwarm` 2D grid, 5 actions (`hover/up/down/left/right`), 7x7 5-channel local observation, 4-dim static-map BFS `route_hint`, `reactiva-v1` / `exogena-v2` / `exogena-v3` dynamics |
-| Scenarios | `swarm/scenarios.py` | 10 experimental scenarios (`estatico`, `dinamico`, `ruido_gps`, `ruido_kalman`, `colaborativo`, `show_luces`, and 4 zero-shot `no_visto_*` scenarios) |
+| Core simulator | `swarm/core.py` | `GridSwarm` 2D grid, 5 actions (`hover/up/down/left/right`), 7x7 5-channel (+ optional communication) local observation, 4-dim static-map BFS `route_hint`, visit-memory toggle, padded `global_state`, `reactiva-v1` / `exogena-v2` / `exogena-v3` dynamics |
+| Scenarios | `swarm/scenarios.py` | 12 experimental scenarios (10 Stage-1 scenarios + `escala_8` 8-drone and `escala_16` 16-drone scaling scenarios + `curriculum_sampler`) |
+| 3D Physics layer | `swarm/fisica3d.py` | PyBullet rigid-body 3D flight layer with PD thrust controller, Ornstein-Uhlenbeck wind gusts, and physical contact collision tracking |
 | Sensors & Kalman | `swarm/sensors.py` | Noisy GPS, odometry, LIDAR bit-flip noise, and `KalmanFilter2D` sensor fusion |
 | RL environments | `swarm/envs.py` | `DroneNavEnv` (Gymnasium) and `SwarmParallelEnv` (PettingZoo Parallel API with global `state()`) |
-| MAPPO / IPPO | `swarm/mappo.py` | PyTorch CTDE implementation with parameter-shared 3-layer Tanh MLP actor and centralized/local critic |
+| MAPPO / IPPO | `swarm/mappo.py` | PyTorch CTDE implementation with parameter-shared 3-layer Tanh MLP actor, centralized/local critic, curriculum sampler, and checkpoint `obs_flags` |
 | A\* baselines | `swarm/astar.py` | `AStarAgent(replan=True)` (reactive) and `AStarAgent(replan=False)` (fixed-plan with monotonic BFS re-entry) |
 | Policy catalog & runner | `swarm/policies.py`, `swarm/episode.py` | Checkpoint registry, SB3/MAPPO/A\*/Random adapters, and unified `run_episode()` |
-| Training CLIs | `train.py`, `train_mappo.py` | Single-drone PPO and multi-agent MAPPO/IPPO training with `--mapa`, `--dynamics`, `--models-dir`, `--log-dir` |
-| Evaluation & benchmarks | `evaluate.py`, `evaluate_seeds.py`, `benchmark.py` | Paired evaluation (Holm-corrected paired *t* & exact McNemar), 3-seed variance, CPU p50/p95 latency |
-| Visualization & web export | `play.py`, `export_episodes.py`, `export_policies.py`, `docs/` | Interactive Pygame viewer + Three.js 3D browser simulator and recorded episode viewer |
-| Published artifacts | `models/`, `results/` | Pretrained `.zip`/`.pt` checkpoints, evaluation CSVs, training curves, and figures |
-| Tests & CI | `tests/`, `.github/workflows/tests.yml` | Unit, API, regression, CLI smoke, and Python/JS parity tests + Ruff linting |
+| Training CLIs | `train.py`, `train_mappo.py` | Single-drone PPO and multi-agent MAPPO/IPPO training with `--mapa`, `--comm`, `--sin-memoria`, `--paso`, `--colision`, `--ent`, `--curriculum`, `--dynamics`, `--models-dir`, `--log-dir` |
+| Evaluation & benchmarks | `evaluate.py`, `evaluate_seeds.py`, `evaluate_mejoras.py`, `evaluate_3d.py`, `ablacion.py`, `benchmark.py` | Paired evaluation (Holm-corrected paired *t* & exact McNemar), 3-seed variance & ablation, 8/16-drone scaling, PyBullet 3D physics evaluation, CPU p50/p95 latency |
+| Visualization & web export | `play.py`, `figuras_mejoras.py`, `videos.py`, `export_episodes.py`, `export_policies.py`, `export_3d.py`, `docs/` | Pygame viewer, Wilson-CI figures, MP4/GIF clips, Three.js 3D browser simulator, and realistic Three.js PyBullet 3D viewer (`docs/entorno3d.html`) |
+| Published artifacts | `models/`, `results/` | Pretrained `.zip`/`.pt` checkpoints, evaluation/ablation/3D-physics CSVs, training curves, Wilson-CI figures, and videos |
+| Tests & CI | `tests/`, `.github/workflows/tests.yml` | Unit, API, regression, Stage-2/3D-scene parity, CLI smoke, and Python/JS parity tests + Ruff linting |
 
 ### Environment Formulation
 
@@ -105,10 +150,10 @@ source .venv/bin/activate                 # Windows: .venv\Scripts\activate
 
 # CPU-only PyTorch (Linux/Windows; on macOS omit --index-url)
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -e '.[eval,dev,viz]'
+python -m pip install -e '.[eval,dev,viz,physics]'
 ```
 
-> Install only the lightweight simulator core with `pip install -e .`, or pick extras individually: `[train]`, `[eval]`, `[viz]`, `[dev]`.
+> Install only the lightweight simulator core with `pip install -e .`, or pick extras individually: `[train]`, `[eval]`, `[physics]`, `[viz]`, `[dev]`.
 
 ### 2. Run Tests & Lint
 
@@ -130,6 +175,9 @@ python train.py --scenario dinamico --mapa --models-dir runs/models --log-dir ru
 # Multi-agent MAPPO + map (CTDE, ~15 min for 800k env steps on CPU)
 python train_mappo.py --scenario colaborativo --mapa --models-dir runs/models --log-dir runs/logs
 
+# Multi-agent MAPPO + map + time reward shaping (Stage 2)
+python train_mappo.py --scenario colaborativo --mapa --paso -1.0 --models-dir runs/models --log-dir runs/logs
+
 # IPPO ablation (decentralized local critic)
 python train_mappo.py --scenario colaborativo --critic local --models-dir runs/models --log-dir runs/logs
 ```
@@ -148,11 +196,17 @@ python evaluate.py
 # Multi-seed variance check (3 training seeds)
 python evaluate_seeds.py --dynamics reactiva-v1
 
+# Stage 2: swarm scaling (8/16 drones), PyBullet 3D physics, 3-seed ablation & Wilson-CI plots
+python evaluate_mejoras.py --jobs 4       # results/mejoras/
+python evaluate_3d.py --jobs 4            # results/fisica3d/
+python ablacion.py --jobs 4               # results/ablacion/
+python figuras_mejoras.py && python videos.py
+
 # Single-threaded CPU latency benchmark (p50/p95 ms per stage)
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python benchmark.py --threads 1
 ```
 
-To retrain every model and regenerate all evaluations and web exports from scratch (~1–2 h on 4 CPU cores):
+To retrain every model and regenerate all evaluations and web exports from scratch (~4 h on 4 CPU cores):
 
 ```bash
 ./reproducir.sh
@@ -180,19 +234,21 @@ python play.py --scenario colaborativo --mapa
 python play.py --scenario show_luces --mapa --snapshot 25 --out runs/show_luces.png
 ```
 
-### 3D Browser Simulator & Recorded Episode Viewer
+### Interactive 3D Physics Viewer, Browser Simulator & Recorded Episodes
 
-Export fresh episodes or neural network weights for the browser viewers and serve `docs/` over HTTP (required for WebGL 2 / 3D Flight mode):
+Export fresh episodes, neural network weights, or PyBullet 3D flight scenes for the browser viewers and serve `docs/` over HTTP (required for WebGL 2 / Three.js):
 
 ```bash
 python export_episodes.py --episodes 5    # updates docs/episodios.js
 python export_policies.py                 # exports 3-layer Tanh MLPs to docs/politicas.js
+python export_3d.py                       # exports real PyBullet 3D flights to docs/escenas3d/
 python -m http.server -d docs 8000
 ```
 
 Then open:
-- **Recorded episode comparison:** `http://localhost:8000/`
-- **Interactive in-browser simulator:** `http://localhost:8000/simulador.html`
+- **Realistic Three.js 3D Physics Viewer (`docs/entorno3d.html`):** `http://localhost:8000/entorno3d.html` — replays real PyBullet 3D trajectories (10 Hz, with propeller tilt, wind drift, trails, physical collisions, and cinematic/free/overhead/chase cameras) across **urban logistics (daytime city)**, **night light show (park)**, **16-drone scaling**, and **forest search & rescue**. Verified against `results/fisica3d/episodios.csv` by `tests/test_escenas3d.py`; MP4 clips live in `results/videos/entorno3d_*.mp4`.
+- **Interactive in-browser simulator (`docs/simulador.html`):** `http://localhost:8000/simulador.html` — includes presets up to 8 and 16 drones and Stage-2 time-reward/communication policies.
+- **Recorded episode comparison (`docs/index.html`):** `http://localhost:8000/`
 
 The 3D viewer includes token-free local scenes (**Andean Metropolis**, **Salta Hybrid**, and **Salta OpenStreetMap**, built from OpenStreetMap and Overture Maps footprints within ~1.2 km of Plaza 9 de Julio, Salta, Argentina; CC0 asset credits in [docs/assets/CREDITS.md](./docs/assets/CREDITS.md)). Optional photorealistic background tiles via **Cesium ion Community** or **Google Maps Platform** can be configured directly inside the viewer's 3D Flight panel without committing credentials.
 
@@ -205,7 +261,7 @@ The 3D viewer includes token-free local scenes (**Andean Metropolis**, **Salta H
 - **`exogena-v3`**: Exogenous obstacles with symmetric seeded tie-breaking for contested empty cells (yielding drones do not incur collisions; direct head-on swaps do).
 - Every `evaluate.py`, `evaluate_seeds.py`, and `benchmark.py` run writes a `manifest.json` capturing git commit, package versions, exact scenario configs, episode seeds, and SHA-256 checkpoint hashes.
 
-> Note: The thesis document proposes AirSim for full 3D physics; this repository implements a fast, deterministic 2D grid simulator so all RL experiments and statistical tests can be reproduced on any CPU without a GPU.
+> Note: The thesis document proposes AirSim for full 3D physics; this repository pairs a fast, deterministic 2D grid simulator (for CPU-reproducible RL training and statistical tests) with a PyBullet 3D rigid-body validation layer (`swarm/fisica3d.py`) and an interactive Three.js 3D flight viewer (`docs/entorno3d.html`).
 
 ## License
 

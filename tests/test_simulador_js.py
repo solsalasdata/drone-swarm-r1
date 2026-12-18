@@ -14,7 +14,7 @@ from export_policies import layers_of
 from swarm import scenarios
 from swarm.astar import AStarAgent
 from swarm.core import DYNAMICS, LEGACY_DYNAMICS, SYMMETRIC_DYNAMICS, GridSwarm, bfs_distances
-from swarm.policies import WEB_POLICIES, policy_matrix
+from swarm.policies import WEB_POLICIES, web_policy_filename
 from swarm.sensors import SensorConfig
 from swarm.utils import MODELS_DIR, ROOT
 
@@ -159,7 +159,7 @@ def test_js_matches_python(tmp_path, node):
             np.testing.assert_array_equal(got["step"]["collided"], exp["step"]["collided"])
             np.testing.assert_allclose(got["step"]["rewards"], exp["step"]["rewards"], atol=1e-5)
     checkpoints = {fname.rsplit(".", 1)[0]: fname for sc, method, _ in WEB_POLICIES
-                   for fname in [policy_matrix(sc, historical=True)[method]]}
+                   for fname in [web_policy_filename(sc, method)]}
     assert {r["id"] for r in result["logits"]} == set(checkpoints)
     for result_logits in result["logits"]:
         np.testing.assert_allclose(result_logits["actual"], result_logits["expected"], atol=3e-4)

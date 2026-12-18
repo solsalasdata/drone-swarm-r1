@@ -74,12 +74,21 @@ class MAPPOConfig:
     seed: int = 0
 
 
-class MAPPO:
-    """Multi-Agent PPO trainer with parameter-shared actor and central or local critic."""
+OBS_FLAGS = ("global_hint", "comm", "memory")
 
-    def __init__(self, scenario: ScenarioConfig, cfg: MAPPOConfig) -> None:
+
+class MAPPO:
+    """Multi-Agent PPO trainer with parameter-shared actor and central or local critic.
+
+    Optional `sampler(rng, progress) -> ScenarioConfig` selects a scenario per training
+    episode (curriculum / mixed-scenario training). Every sampled scenario must share
+    `obs_dim` and padded `state_dim` with `scenario` and have at most `n_max` drones.
+    """
+
+    def __init__(self, scenario: ScenarioConfig, cfg: MAPPOConfig, sampler=None) -> None:
         self.sc = scenario
         self.cfg = cfg
+        self.sampler = sampler
         torch.manual_seed(cfg.seed)
         self.actor = Actor(scenario.obs_dim, cfg.hidden)
         crit_in = scenario.obs_dim + (scenario.state_dim if cfg.critic == "central" else 0)
@@ -94,9 +103,22 @@ class MAPPO:
         st = np.broadcast_to(state[..., None, :], obs.shape[:-1] + state.shape[-1:])
         return np.concatenate([obs, st], axis=-1)
 
-    @staticmethod
-    def _observe(sim: GridSwarm) -> tuple[np.ndarray, np.ndarray]:
-        return np.stack([sim.observe(i) for i in range(sim.n)]), sim.global_state()
+    def _observe(self, sim: GridSwarm) -> tuple[np.ndarray, np.ndarray]:
+        n_max = self.n_max
+        o = np.zeros((n_max, self.sc.obs_dim), np.float32)
+        o[: sim.n] = np.stack([sim.observe(i) for i in range(sim.n)])
+        return o, sim.global_state()
+
+    @property
+    def n_max(self) -> int:
+        return max(self.sc.n_agents, self.sc.pad_agents)
+
+    def _new_episode(self, sim: GridSwarm, rng: np.random.Generator, progress: float) -> None:
+        if self.sampler is not None:
+            cfg = self.sampler(rng, progress)
+            assert cfg.obs_dim == self.sc.obs_dim and cfg.state_dim == self.sc.state_dim and cfg.n_agents <= self.n_max
+            sim.cfg, sim.n = cfg, cfg.n_agents
+        sim.reset()
 
     @torch.no_grad()
     def act(self, obs: np.ndarray, deterministic: bool = True) -> np.ndarray:
@@ -113,11 +135,11 @@ class MAPPO:
     ) -> list[tuple[int, float, float, float, float]]:
         """Run on-policy rollouts and PPO updates; optionally write a training-curve CSV."""
         c, sc = self.cfg, self.sc
-        E, T, N = c.n_envs, c.rollout, sc.n_agents
+        E, T, N = c.n_envs, c.rollout, self.n_max
         rng = np.random.default_rng(c.seed)
         sims = [GridSwarm(sc, seed=int(rng.integers(2**31))) for _ in range(E)]
         for s in sims:
-            s.reset()
+            self._new_episode(s, rng, 0.0)
         obs = np.zeros((E, N, sc.obs_dim), np.float32)
         state = np.zeros((E, sc.state_dim), np.float32)
         for e, s in enumerate(sims):
@@ -137,7 +159,9 @@ class MAPPO:
             B_cont = np.zeros((T, E, N), np.float32)  # 1 if agent trajectory continues at t+1
 
             for t in range(T):
-                active = np.array([~s.reached for s in sims])
+                active = np.zeros((E, N), bool)
+                for e, s in enumerate(sims):
+                    active[e, : s.n] = ~s.reached
                 cin = self._critic_in(obs, state)
                 with torch.no_grad():
                     dist = self.actor(torch.as_tensor(obs))
@@ -147,10 +171,12 @@ class MAPPO:
                 a = a.numpy()
                 B_obs[t], B_cin[t], B_act[t], B_logp[t], B_val[t], B_active[t] = obs, cin, a, logp, v, active
                 for e, s in enumerate(sims):
-                    r, _ = s.step(a[e])
+                    n_e = s.n
+                    r, _ = s.step(a[e, :n_e])
                     done, trunc = s.all_reached, s.timeout and not s.all_reached
-                    still = ~s.reached
-                    B_rew[t, e] = r
+                    still = np.zeros(N, bool)
+                    still[:n_e] = ~s.reached
+                    B_rew[t, e, :n_e] = r
                     o2, st2 = self._observe(s)
                     if done or trunc:
                         if trunc:  # bootstrap value for unfinished agents on time-limit truncation
@@ -160,7 +186,7 @@ class MAPPO:
                             B_rew[t, e] += c.gamma * v2 * still
                         B_cont[t, e] = 0.0
                         ep_stats.append((s.all_reached, s.collisions.sum(), s.t, s.reached.mean()))
-                        s.reset()
+                        self._new_episode(s, rng, steps / c.total_steps)
                         o2, st2 = self._observe(s)
                     else:
                         B_cont[t, e] = still.astype(np.float32)
@@ -245,25 +271,26 @@ class MAPPO:
                 "cfg": asdict(self.cfg),
                 "obs_dim": self.sc.obs_dim,
                 "scenario": self.sc.name,
+                "obs_flags": {k: bool(getattr(self.sc, k)) for k in OBS_FLAGS},
             },
             out_path,
         )
 
     @staticmethod
-    def load_actor(path: str | Path) -> Actor:
+    def load_actor(path: str | Path, with_flags: bool = False):
         """Load the decentralized actor network in eval mode from a `.pt` checkpoint."""
         ck = torch.load(path, map_location="cpu", weights_only=False)
         actor = Actor(ck["obs_dim"], ck["cfg"]["hidden"])
         actor.load_state_dict(ck["actor"])
         actor.eval()
-        return actor
+        return (actor, ck.get("obs_flags")) if with_flags else actor
 
 
 class MAPPOPolicy:
     """Decentralized execution wrapper: applies the shared actor to each drone's local observation."""
 
     def __init__(self, path: str | Path, deterministic: bool = True) -> None:
-        self.actor = MAPPO.load_actor(path)
+        self.actor, self.flags = MAPPO.load_actor(path, with_flags=True)
         self.deterministic = deterministic
         self.obs_len = next(self.actor.parameters()).shape[1]
 
@@ -274,8 +301,11 @@ class MAPPOPolicy:
         return self.predict_actions(self.observe_all(sim))
 
     def observe_all(self, sim: GridSwarm) -> np.ndarray:
-        hint = self.obs_len > sim.cfg.with_(global_hint=False).obs_dim  # "+ mapa" checkpoint
-        return np.stack([sim.observe(i, hint=hint) for i in range(sim.n)])
+        if self.flags is not None:
+            kw = {"hint": self.flags["global_hint"], "comm": self.flags["comm"], "memory": self.flags["memory"]}
+        else:  # legacy checkpoints: infer global_hint from input dimension
+            kw = {"hint": self.obs_len > sim.cfg.with_(global_hint=False, comm=False).obs_dim, "comm": False}
+        return np.stack([sim.observe(i, **kw) for i in range(sim.n)])
 
     @torch.no_grad()
     def predict_actions(self, obs: np.ndarray) -> np.ndarray:
