@@ -39,6 +39,18 @@ def test_curriculum_y_relleno_del_estado():
     trainer.train(verbose=False)
 
 
+def test_curriculum_narrow_grid_avoids_oversized_line():
+    narrow = scenarios.get("dinamico").with_(name="curriculum", n_agents=6, pad_agents=6)
+    sample = scenarios.curriculum_sampler(narrow, max_agents=6)
+    rng = np.random.default_rng(0)
+    for k in range(30):
+        cfg = sample(rng, 1.0)
+        if cfg.n_agents == 6:
+            assert cfg.formation == "aleatoria"
+        sim = GridSwarm(cfg, seed=k)
+        sim.reset()
+
+
 @pytest.mark.parametrize("name", ["escala_8", "escala_16"])
 def test_escenarios_de_escalado(name):
     sim = GridSwarm(scenarios.get(name), seed=10_000)

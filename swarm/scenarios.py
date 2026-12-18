@@ -82,11 +82,13 @@ def curriculum_sampler(base: ScenarioConfig, max_agents: int = 6, ramp: float = 
     def sample(rng, progress: float) -> ScenarioConfig:
         n_hi = 2 + int(round((max_agents - 2) * min(1.0, progress / ramp)))
         n = int(rng.integers(2, n_hi + 1))
+        # A 2-cell-spaced line of n drones spans 2 * (n - 1) cells; only sample it when it fits the grid
+        formations = ["aleatoria", "linea"] if 2 * (n - 1) < base.size else ["aleatoria"]
         return base.with_(
             name="curriculum", n_agents=n,
             n_static=int(rng.integers(6, 17)), n_dynamic=int(rng.integers(2, 9)),
             move_prob=float(rng.uniform(0.5, 0.9)),
-            formation=str(rng.choice(["aleatoria", "linea"])),
+            formation=str(rng.choice(formations)),
             start_zone=str(rng.choice(["aleatoria", "base"])) if base_start else "aleatoria",
             min_goal_frac=float(rng.uniform(0.3, 0.6)),
         )
