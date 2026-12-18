@@ -81,7 +81,7 @@ class App:
         self.dynamics = dynamics
         self.fps = fps
         self.paused = False
-        self.seed = seed
+        self.seed = seed - 1
         self.set_scenario(scenario)
 
     def set_scenario(self, name: str, cfg: ScenarioConfig | None = None) -> None:
