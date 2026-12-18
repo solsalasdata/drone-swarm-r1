@@ -19,7 +19,7 @@ import pandas as pd
 from scipy import stats
 
 from swarm import scenarios
-from swarm.utils import MODELS_DIR, RESULTS_DIR
+from swarm.utils import MODELS_DIR, RESULTS_DIR, ROOT
 
 EVAL_SEED = 10_000
 OUT = os.path.join(RESULTS_DIR, "ablacion")
@@ -65,6 +65,7 @@ def main():
     ap.add_argument("--episodes", type=int, default=100)
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--only", nargs="*", default=None, help="componentes a evaluar")
+    ap.add_argument("--out-dir", default=None, help="directorio de salida (por defecto results/ablacion)")
     args = ap.parse_args()
 
     abl = [a for a in ABLATIONS if not args.only or a[0] in args.only]
@@ -119,12 +120,22 @@ def main():
             t["exito_solo_completo"], t["exito_solo_sin"] = oa, ob
             t["exito_p_mcnemar"] = stats.binomtest(oa, oa + ob, 0.5).pvalue if oa + ob else 1.0
             tests.append(t)
-    os.makedirs(OUT, exist_ok=True)
-    pd.DataFrame(per_seed).round(4).to_csv(os.path.join(OUT, "por_semilla.csv"), index=False)
-    pd.DataFrame(summary).round(4).to_csv(os.path.join(OUT, "resumen.csv"), index=False)
-    pd.DataFrame(tests).round(5).to_csv(os.path.join(OUT, "pruebas.csv"), index=False)
+    out_dir = args.out_dir or (OUT if args.episodes >= 100 else os.path.join(ROOT, "runs", f"ablacion_ep{args.episodes}"))
+    os.makedirs(out_dir, exist_ok=True)
+    selected = {a[0] for a in abl}
+    for fname, rows_data, ndigits in (
+        ("por_semilla.csv", per_seed, 4),
+        ("resumen.csv", summary, 4),
+        ("pruebas.csv", tests, 5),
+    ):
+        dest = os.path.join(out_dir, fname)
+        df_new = pd.DataFrame(rows_data)
+        if args.only and os.path.exists(dest):
+            old = pd.read_csv(dest)
+            df_new = pd.concat([old[~old.componente.isin(selected)], df_new], ignore_index=True)
+        df_new.round(ndigits).to_csv(dest, index=False)
     print(pd.DataFrame(summary).round(3).to_string())
-    print(f"Resultados en {OUT}")
+    print(f"Resultados en {out_dir}")
 
 
 if __name__ == "__main__":

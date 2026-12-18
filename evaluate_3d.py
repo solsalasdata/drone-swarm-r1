@@ -18,7 +18,7 @@ import pandas as pd
 from scipy import stats
 
 from swarm import scenarios
-from swarm.utils import MODELS_DIR, RESULTS_DIR
+from swarm.utils import MODELS_DIR, RESULTS_DIR, ROOT
 
 EVAL_SEED = 10_000
 OUT = os.path.join(RESULTS_DIR, "fisica3d")
@@ -85,7 +85,9 @@ def main():
     ap.add_argument("--scenarios", nargs="*", default=list(METHODS))
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--methods", nargs="*", default=None, help="solo estos métodos (conserva lo ya medido del resto)")
+    ap.add_argument("--out-dir", default=None, help="directorio de salida (por defecto results/fisica3d)")
     args = ap.parse_args()
+    out_dir = args.out_dir or (OUT if args.episodes >= 100 else os.path.join(ROOT, "runs", f"fisica3d_ep{args.episodes}"))
     jobs = [(sc, m, w, args.episodes) for sc in args.scenarios for m in METHODS[sc] if not args.methods or m in args.methods
             if m.startswith("astar") or os.path.exists(os.path.join(MODELS_DIR, FILES[m])) for w in args.vientos]
     if args.jobs > 1:
@@ -94,8 +96,8 @@ def main():
     else:
         rows = [r for j in jobs for r in run_job(j)]
     df = pd.DataFrame(rows)
-    os.makedirs(OUT, exist_ok=True)
-    prev = os.path.join(OUT, "episodios.csv")
+    os.makedirs(out_dir, exist_ok=True)
+    prev = os.path.join(out_dir, "episodios.csv")
     if os.path.exists(prev):
         old = pd.read_csv(prev)
         done = set(zip(df.escenario, df.metodo, df.viento, strict=True))
@@ -108,14 +110,14 @@ def main():
             for s, m, w in zip(df.escenario, df.metodo, df.viento, strict=True)
         ]
         df = df.sort_values(["_o", "episodio"]).drop(columns="_o").reset_index(drop=True)
-    df.to_csv(os.path.join(OUT, "episodios.csv"), index=False)
+    df.to_csv(os.path.join(out_dir, "episodios.csv"), index=False)
     metrics = ["exito", "colisiones", "col_columna", "col_movil", "col_dron", "tiempo_s", "recorrido_m", "energia_Ns"]
     agg = {}
     for m in metrics:
         agg[f"{m}_media"] = (m, "mean")
         agg[f"{m}_ic95"] = (m, lambda s: 1.96 * s.std(ddof=1) / np.sqrt(len(s)))
     df.groupby(["escenario", "viento", "metodo"], sort=False).agg(**agg).reset_index().round(4).to_csv(
-        os.path.join(OUT, "resumen.csv"), index=False)
+        os.path.join(out_dir, "resumen.csv"), index=False)
     tests = []
     for (sc, w), g in df.groupby(["escenario", "viento"], sort=False):
         for a in [m for m in METHODS[sc] if not m.startswith("astar") and m in set(g.metodo)]:
@@ -136,8 +138,8 @@ def main():
                 row["exito_metodo"], row["exito_base"] = pr.exito_a.mean(), pr.exito_b.mean()
                 row["exito_p_mcnemar"] = stats.binomtest(oa, oa + ob, 0.5).pvalue if oa + ob else 1.0
                 tests.append(row)
-    pd.DataFrame(tests).round(5).to_csv(os.path.join(OUT, "pruebas.csv"), index=False)
-    print(f"Resultados en {OUT}")
+    pd.DataFrame(tests).round(5).to_csv(os.path.join(out_dir, "pruebas.csv"), index=False)
+    print(f"Resultados en {out_dir}")
 
 
 if __name__ == "__main__":

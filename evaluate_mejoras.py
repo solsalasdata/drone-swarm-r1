@@ -24,7 +24,7 @@ import pandas as pd
 from scipy import stats
 
 from swarm import scenarios
-from swarm.utils import MODELS_DIR, RESULTS_DIR
+from swarm.utils import MODELS_DIR, RESULTS_DIR, ROOT
 
 EVAL_SEED = 10_000
 OUT = os.path.join(RESULTS_DIR, "mejoras")
@@ -128,7 +128,9 @@ def main():
     ap.add_argument("--scenarios", nargs="*", default=SCENARIOS)
     ap.add_argument("--methods", nargs="*", default=None)
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--out-dir", default=None, help="directorio de salida (por defecto results/mejoras)")
     args = ap.parse_args()
+    out_dir = args.out_dir or (OUT if args.episodes >= 100 else os.path.join(ROOT, "runs", f"mejoras_ep{args.episodes}"))
 
     methods = args.methods or [m for m in MODELS if os.path.exists(os.path.join(MODELS_DIR, MODELS[m] + ".pt"))] + ["astar", "astar_fijo"]
     jobs = [(sc, m, args.episodes) for sc in args.scenarios for m in methods]
@@ -138,8 +140,8 @@ def main():
     else:
         rows = [r for j in jobs for r in run_one(j)]
     df = pd.DataFrame(rows)
-    os.makedirs(OUT, exist_ok=True)
-    prev = os.path.join(OUT, "episodios.csv")
+    os.makedirs(out_dir, exist_ok=True)
+    prev = os.path.join(out_dir, "episodios.csv")
     if os.path.exists(prev):  # conserva lo ya medido de otros escenarios/métodos
         old = pd.read_csv(prev)
         keep = ~(old.escenario.isin(args.scenarios) & old.metodo.isin(methods))
@@ -149,11 +151,11 @@ def main():
     df = df.sort_values(["escenario", "metodo", "episodio"], key=lambda c: c.map(order) if c.name == "escenario"
                         else (c.map(morder) if c.name == "metodo" else c)).reset_index(drop=True)
     df.to_csv(prev, index=False)
-    summarize(df).round(4).to_csv(os.path.join(OUT, "resumen.csv"), index=False)
+    summarize(df).round(4).to_csv(os.path.join(out_dir, "resumen.csv"), index=False)
     drl = [m for m in MODELS if m in set(df.metodo)]
     pairs = [(m, b) for m in drl for b in ("astar", "astar_fijo")] + [(m, "mappo_mapa") for m in drl if m != "mappo_mapa"]
-    paired_tests(df, pairs).round(5).to_csv(os.path.join(OUT, "pruebas.csv"), index=False)
-    print(f"Resultados en {OUT}")
+    paired_tests(df, pairs).round(5).to_csv(os.path.join(out_dir, "pruebas.csv"), index=False)
+    print(f"Resultados en {out_dir}")
 
 
 if __name__ == "__main__":
