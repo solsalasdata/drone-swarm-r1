@@ -124,8 +124,37 @@ def test_evaluate_plot_from_published_summary(tmp_path):
     assert (out_dir / "comparacion_un_dron.png").is_file()
     assert (out_dir / "comparacion_enjambre.png").is_file()
 
+    # Re-plotting a swarm-only subset into the same directory removes the stale single-drone chart.
+    import pandas as pd
 
-def test_play_headless_snapshot_smoke(tmp_path):
+    subset_csv = tmp_path / "swarm_only.csv"
+    df = pd.read_csv("results/eval/resumen.csv")
+    df[df.escenario == "colaborativo"].to_csv(subset_csv, index=False)
+    evaluate.main(["--plot-from", str(subset_csv), "--out-dir", str(out_dir)])
+    assert not (out_dir / "comparacion_un_dron.png").exists()
+    assert (out_dir / "comparacion_enjambre.png").is_file()
+
+
+def test_default_training_names_isolate_non_legacy_dynamics():
+    assert train.default_run_name("dinamico", mapa=False, dynamics="reactiva-v1", seed=0) == "ppo_dinamico_s0"
+    assert train.default_run_name("dinamico", mapa=True, dynamics=SYMMETRIC_DYNAMICS, seed=1) == (
+        f"ppo_mapa_dinamico_{SYMMETRIC_DYNAMICS}_s1"
+    )
+    assert train_mappo.default_run_name(
+        "colaborativo", critic="central", mapa=True, dynamics="reactiva-v1", seed=0
+    ) == "mappo_mapa_colaborativo_s0"
+    assert train_mappo.default_run_name(
+        "colaborativo", critic="local", mapa=False, dynamics=SYMMETRIC_DYNAMICS, seed=2
+    ) == f"ippo_colaborativo_{SYMMETRIC_DYNAMICS}_s2"
+
+
+def test_play_headless_snapshot_smoke_and_seed(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    app = play.App("colaborativo", method="astar", seed=42)
+    ref = GridSwarm(app.cfg, seed=42)
+    ref.reset()
+    assert app.seed == 42
+    assert np.array_equal(app.sim.static, ref.static) and np.array_equal(app.sim.pos, ref.pos)
     out_png = tmp_path / "snapshot.png"
-    play.main(["--scenario", "colaborativo", "--method", "astar", "--snapshot", "3", "--out", str(out_png)])
+    play.main(["--scenario", "colaborativo", "--method", "astar", "--seed", "42", "--snapshot", "3", "--out", str(out_png)])
     assert out_png.is_file() and out_png.stat().st_size > 0
