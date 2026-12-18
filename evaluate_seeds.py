@@ -5,7 +5,7 @@ import pandas as pd
 
 from evaluate import add_run_options, create_run, validate_matrix, write_manifest
 from swarm import scenarios
-from swarm.episode import EVAL_SEED, run_episode
+from swarm.episode import run_episode
 from swarm.policies import LABELS, load_policy
 
 SINGLE = ["dinamico", "estatico", "no_visto_grande", "no_visto_muros", "no_visto_rapido"]
@@ -31,7 +31,7 @@ def main():
     for method, (prefix, suffix, scs) in GROUPS.items():
         for sc in scs:
             matrix[sc].update({f"{method}_s{s}": f"{prefix}_s{s}{suffix}" for s in TRAIN_SEEDS})
-    seeds = range(EVAL_SEED, EVAL_SEED + args.episodes)
+    seeds = range(args.seed, args.seed + args.episodes)
     try:
         missing = validate_matrix(matrix, args.allow_partial)
         if len(missing) == sum(len(m) for m in matrix.values()):
@@ -44,7 +44,7 @@ def main():
         print("Checkpoints omitidos (ver manifest.json):", ", ".join(sorted({r["checkpoint"] for r in missing})))
 
     rows = []
-    for method, (prefix, suffix, scs) in GROUPS.items():
+    for method, (prefix, _suffix, scs) in GROUPS.items():
         for train_seed in TRAIN_SEEDS:
             key = f"{method}_s{train_seed}"
             available = [sc for sc in scs if (sc, key) not in omitted]

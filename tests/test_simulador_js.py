@@ -14,9 +14,10 @@ from export_policies import layers_of
 from swarm import scenarios
 from swarm.astar import AStarAgent
 from swarm.core import DYNAMICS, LEGACY_DYNAMICS, SYMMETRIC_DYNAMICS, GridSwarm, bfs_distances
-from swarm.sensors import SensorConfig
 from swarm.policies import WEB_POLICIES, policy_matrix
+from swarm.sensors import SensorConfig
 from swarm.utils import MODELS_DIR, ROOT
+
 
 @pytest.fixture
 def node():
@@ -136,7 +137,7 @@ def test_js_matches_python(tmp_path, node):
                     assert sim.pos.tolist() == pos
                 if case_index < 2:
                     contested.append(sim.pos.tolist())
-                    assert sum(p != q for p, q in zip(sim.pos.tolist(), pos)) == 1
+                    assert sum(p != q for p, q in zip(sim.pos.tolist(), pos, strict=True)) == 1
                     assert not sim.collisions.any()
             expected.append({"obs": obs, "reac": reac, "fixed": fixed,
                              "step": {"pos": sim.pos.tolist(), "rewards": rewards, "collided": info["collided"]}})
@@ -150,7 +151,7 @@ def test_js_matches_python(tmp_path, node):
                          capture_output=True, text=True, check=True)
     result = json.loads(res.stdout)
     assert len(result["out"]) == len(expected)
-    for got, exp in zip(result["out"], expected):
+    for got, exp in zip(result["out"], expected, strict=True):
         assert np.allclose(np.array(got["obs"]), np.array(exp["obs"]), atol=1e-5)
         assert got["reac"] == exp["reac"] and got["fixed"] == exp["fixed"]
         if "step" in exp:

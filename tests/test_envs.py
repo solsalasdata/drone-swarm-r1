@@ -73,7 +73,7 @@ def test_collision_with_static_obstacle_is_counted():
     nx = x + 1 if x + 1 < sim.cfg.size else x - 1
     sim.static[nx, y] = True
     action = 4 if nx > x else 3
-    rewards, info = sim.step([action])
+    rewards, _ = sim.step([action])
     assert sim.collisions[0] == 1 and tuple(sim.pos[0]) == (x, y)
     assert rewards[0] < 0
 

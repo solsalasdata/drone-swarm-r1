@@ -49,3 +49,30 @@ def test_run_episode_metrics():
     r = run_episode(RandomPolicy(), scenarios.get("dinamico"), seed=0)
     assert r["tiempo_mision"] == 60 or r["exito"] == 1
     assert r["colisiones"] >= 0 and r["ms_por_decision"] >= 0
+
+
+def test_mappo_with_map_hint_and_csv_log(tmp_path):
+    """MAPPO + map trains, writes CSV log, and MAPPOPolicy auto-detects the 4-dim route hint."""
+    torch.set_num_threads(1)
+    base_sc = scenarios.get("colaborativo").with_(max_steps=8)
+    map_sc = base_sc.with_(global_hint=True)
+    log_csv = tmp_path / "mappo_map.csv"
+    model_pt = tmp_path / "mappo_map.pt"
+
+    trainer = MAPPO(map_sc, MAPPOConfig(critic="central", n_envs=2, rollout=16, total_steps=32, epochs=1))
+    assert trainer.critic.net[0].in_features == map_sc.obs_dim + map_sc.state_dim
+    trainer.train(log_path=log_csv, verbose=False)
+    trainer.save(model_pt)
+
+    assert log_csv.is_file()
+    header = log_csv.read_text(encoding="utf-8").splitlines()[0]
+    assert header == "pasos,exito_equipo,fraccion_en_meta,colisiones,duracion"
+
+    # Loading into a base-config simulator (global_hint=False) must still auto-enable the hint.
+    pol = MAPPOPolicy(model_pt, deterministic=True)
+    sim = GridSwarm(base_sc, seed=3)
+    sim.reset()
+    obs = pol.observe_all(sim)
+    assert obs.shape == (base_sc.n_agents, map_sc.obs_dim)
+    actions = pol.act_all(sim)
+    assert actions.shape == (base_sc.n_agents,) and ((0 <= actions) & (actions < 5)).all()

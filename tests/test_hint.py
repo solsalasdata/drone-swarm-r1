@@ -26,9 +26,11 @@ def test_hint_points_along_shortest_path():
 def test_hint_does_not_change_the_world():
     a = GridSwarm(scenarios.get("ruido_gps"), seed=11)
     b = GridSwarm(scenarios.get("ruido_gps").with_(global_hint=True), seed=11)
-    a.reset(); b.reset()
+    a.reset()
+    b.reset()
     for t in range(20):
         act = np.array([t % 5])
-        a.step(act); b.step(act)
+        a.step(act)
+        b.step(act)
         b.observe(0)
     assert np.array_equal(a.pos, b.pos) and np.array_equal(a.dyn, b.dyn) and np.allclose(a.est, b.est)

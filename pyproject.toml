@@ -5,17 +5,32 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "drone-swarm-r1"
 version = "0.2.0"
-description = "Simulación experimental de enjambres en grilla 2D"
+description = "Deep Reinforcement Learning framework for autonomous drone swarm path planning (PPO, MAPPO/CTDE, IPPO vs. A*)"
 readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Sol Salas"}]
+keywords = ["reinforcement-learning", "mappo", "ppo", "drone-swarm", "path-planning", "multi-agent", "astar"]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "gymnasium>=1.0", "pettingzoo>=1.24"]
+
+[project.urls]
+Homepage = "https://github.com/solsalasdata/drone-swarm-r1"
+Repository = "https://github.com/solsalasdata/drone-swarm-r1"
 
 [project.optional-dependencies]
 train = ["torch>=2.3", "stable-baselines3>=2.4"]
 eval = ["torch>=2.3", "stable-baselines3>=2.4", "pandas>=2.0", "scipy>=1.11", "matplotlib>=3.8"]
 viz = ["pygame>=2.5", "torch>=2.3", "stable-baselines3>=2.4"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [tool.setuptools]
 packages = ["swarm"]
 py-modules = ["drone_env"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]

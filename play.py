@@ -13,13 +13,15 @@ Teclas:
 """
 import argparse
 import os
+from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 import pygame
 
 from swarm import scenarios
 from swarm.astar import AStarAgent
-from swarm.core import GridSwarm
+from swarm.core import DYNAMICS, LEGACY_DYNAMICS, GridSwarm, ScenarioConfig
 from swarm.policies import SB3Policy
 from swarm.sensors import SensorConfig
 from swarm.utils import MODELS_DIR, RESULTS_DIR
@@ -32,38 +34,68 @@ SCENES = ["estatico", "dinamico", "ruido_gps", "ruido_kalman", "no_visto_grande"
 SENSOR_MODES = ["perfecto", "gps", "kalman"]
 
 
-def load_drl(cfg):
-    """Busca un modelo DRL compatible con el escenario (PPO para 1 dron, MAPPO para enjambre)."""
+def load_drl(cfg: ScenarioConfig, *, prefer_map: bool = False):
+    """Find a compatible DRL checkpoint (PPO for 1 drone, MAPPO for multi-drone swarms)."""
     if cfg.n_agents == 1:
-        for name in (f"ppo_{cfg.name}_s0", "ppo_dinamico_s0"):
+        candidates = (
+            (f"ppo_mapa_{cfg.name}_s0", "ppo_mapa_dinamico_s0", f"ppo_{cfg.name}_s0", "ppo_dinamico_s0")
+            if prefer_map
+            else (f"ppo_{cfg.name}_s0", "ppo_dinamico_s0")
+        )
+        for name in candidates:
             p = os.path.join(MODELS_DIR, name + ".zip")
             if os.path.exists(p):
                 return SB3Policy(p), name
     else:
         from swarm.mappo import MAPPOPolicy
 
-        p = os.path.join(MODELS_DIR, "mappo_colaborativo_s0.pt")
-        if os.path.exists(p):
-            return MAPPOPolicy(p, deterministic=False), "mappo_colaborativo_s0"
+        candidates = (
+            (f"mappo_mapa_{cfg.name}_s0", "mappo_mapa_colaborativo_s0", f"mappo_{cfg.name}_s0", "mappo_colaborativo_s0")
+            if prefer_map
+            else (f"mappo_{cfg.name}_s0", "mappo_colaborativo_s0")
+        )
+        for name in candidates:
+            p = os.path.join(MODELS_DIR, name + ".pt")
+            if os.path.exists(p):
+                return MAPPOPolicy(p, deterministic=False), name
     return None, None
 
 
 class App:
-    def __init__(self, scenario):
+    def __init__(
+        self,
+        scenario: str,
+        *,
+        prefer_map: bool = False,
+        method: str = "auto",
+        dynamics: str = LEGACY_DYNAMICS,
+        seed: int = 0,
+        fps: int = 6,
+    ) -> None:
         pygame.init()
         self.font = pygame.font.SysFont("dejavusans", 15)
         self.cell = 48
         self.method = 0
-        self.fps = 6
+        self.prefer_map = prefer_map
+        self.initial_method = method
+        self.dynamics = dynamics
+        self.fps = fps
         self.paused = False
-        self.seed = 0
+        self.seed = seed - 1
         self.set_scenario(scenario)
 
-    def set_scenario(self, name, cfg=None):
-        self.cfg = cfg or scenarios.get(name)
-        self.drl, self.drl_name = load_drl(self.cfg)
+    def set_scenario(self, name: str, cfg: ScenarioConfig | None = None) -> None:
+        self.cfg = cfg or scenarios.get(name).with_(dynamics=self.dynamics)
+        self.drl, self.drl_name = load_drl(self.cfg, prefer_map=self.prefer_map)
         self.methods = ([("DRL: " + self.drl_name, self.drl)] if self.drl else []) + [
             ("A* reactivo", AStarAgent(True)), ("A* plan fijo", AStarAgent(False))]
+        if self.initial_method != "auto":
+            target = {"drl": "DRL:", "astar": "A* reactivo", "astar_fijo": "A* plan fijo"}[self.initial_method]
+            for idx, (label, _) in enumerate(self.methods):
+                if label.startswith(target):
+                    self.method = idx
+                    break
+            self.initial_method = "auto"
         self.method %= len(self.methods)
         w = self.cfg.size * self.cell
         self.screen = pygame.display.set_mode((w + 300, max(w, 520)))
@@ -180,13 +212,13 @@ class App:
         elif k == pygame.K_s:
             self.screenshot()
 
-    def screenshot(self, path=None):
-        path = path or os.path.join(RESULTS_DIR, "figures", f"captura_{self.cfg.name}.png")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        pygame.image.save(self.screen, path)
-        return path
+    def screenshot(self, path: str | Path | None = None) -> str:
+        out = Path(path) if path is not None else Path(RESULTS_DIR) / "figures" / f"captura_{self.cfg.name}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        pygame.image.save(self.screen, str(out))
+        return str(out)
 
-    def run(self):
+    def run(self) -> None:
         clock = pygame.time.Clock()
         while True:
             for ev in pygame.event.get():
@@ -200,19 +232,42 @@ class App:
             clock.tick(self.fps)
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser for the Pygame visualizer."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scenario", default="colaborativo", choices=SCENES)
-    ap.add_argument("--snapshot", type=int, default=None, help="ejecuta N pasos sin ventana y guarda una captura")
-    args = ap.parse_args()
+    ap.add_argument("--scenario", default="colaborativo", choices=SCENES, help="initial scenario")
+    ap.add_argument(
+        "--method",
+        default="auto",
+        choices=["auto", "drl", "astar", "astar_fijo"],
+        help="initial controller (default: auto)",
+    )
+    ap.add_argument("--mapa", action="store_true", help="prefer '+ mapa' DRL checkpoints when available")
+    ap.add_argument("--dynamics", choices=DYNAMICS, default=LEGACY_DYNAMICS, help="simulation dynamics variant")
+    ap.add_argument("--seed", type=int, default=0, help="initial episode seed")
+    ap.add_argument("--fps", type=int, default=6, help="playback speed in frames per second")
+    ap.add_argument("--snapshot", type=int, default=None, help="run N steps headlessly and save a PNG screenshot")
+    ap.add_argument("--out", type=Path, default=None, help="output PNG path for --snapshot")
+    return ap
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     if args.snapshot is not None:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-    app = App(args.scenario)
+    app = App(
+        args.scenario,
+        prefer_map=args.mapa,
+        method=args.method,
+        dynamics=args.dynamics,
+        seed=args.seed,
+        fps=args.fps,
+    )
     if args.snapshot is not None:
         for _ in range(args.snapshot):
             app.step()
         app.draw()
-        print("Captura:", app.screenshot())
+        print("Snapshot:", app.screenshot(args.out))
         return
     app.run()
 

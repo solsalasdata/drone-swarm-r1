@@ -33,7 +33,7 @@ def ring(nodes):
 def nearby(points):
     if not points:
         return False
-    x, z = zip(*points)
+    x, z = zip(*points, strict=True)
     # Use the nearest point of the bounding box so boundary footprints survive intact.
     return math.hypot(max(min(x), -max(x), 0), max(min(z), -max(z), 0)) <= RADIUS
 

@@ -18,6 +18,7 @@ from swarm.core import GridSwarm
 from swarm.policies import WEB_POLICIES, policy_matrix
 from swarm.utils import MODELS_DIR, ROOT
 
+
 def layers_of(path):
     if path.endswith(".zip"):
         from stable_baselines3 import PPO
