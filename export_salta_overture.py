@@ -1,23 +1,30 @@
 """Bake Salta footprints and street-derived blocks (duckdb, shapely, osmium)."""
 
 import argparse
-from collections import Counter
 import json
 import math
-from pathlib import Path
 import zlib
+from collections import Counter
+from pathlib import Path
 
 import duckdb
-from shapely import (from_wkb, make_valid, maximum_inscribed_circle, set_precision,
-                     unary_union, voronoi_polygons)
+from shapely import (
+    from_wkb,
+    make_valid,
+    maximum_inscribed_circle,
+    set_precision,
+    unary_union,
+    voronoi_polygons,
+)
 from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.ops import polygonize, transform
 
 from export_salta_osm import LAT, LON, METERS_PER_DEGREE, RADIUS, local
+from swarm.utils import ROOT
 
 RELEASE = "2026-11-18.0"
 SOURCE = f"s3://overturemaps-us-west-2/release/{RELEASE}/theme=buildings/type=building/*"
-ASSETS = Path("docs/assets")
+ASSETS = Path(ROOT) / "docs" / "assets"
 AVENUES = {"primary", "secondary", "tertiary"}
 BLOCK_STREETS = AVENUES | {"residential", "living_street", "unclassified"}
 
@@ -99,7 +106,7 @@ def footprints(records, streets):
         for part in polygons(shape.simplify(.45)):
             if part.area < 12 or not part.intersects(circle):
                 continue
-            tags = {key: value for key, value in zip(fields, values) if value is not None}
+            tags = {key: value for key, value in zip(fields, values, strict=True) if value is not None}
             tags["avenue"] = part.distance(avenues) < 22
             sid = zlib.crc32(fid.encode())
             buildings.append([sid, tags, rings(part)])

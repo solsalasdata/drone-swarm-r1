@@ -1,52 +1,66 @@
-"""MAPPO con entrenamiento centralizado y ejecución descentralizada (CTDE).
+"""MAPPO with Centralized Training and Decentralized Execution (CTDE).
 
-- Actor compartido (parameter sharing): cada dron decide solo con su observación local.
-- Crítico centralizado: estima el valor con el estado global + la observación del dron.
-  Solo se usa durante el entrenamiento; en ejecución cada dron usa únicamente el actor.
-- Con `critic="local"` se obtiene IPPO (crítico descentralizado), útil como ablación.
+- Shared actor (parameter sharing): each drone acts solely on its local observation.
+- Centralized critic: estimates value from global state concatenated with the drone's
+  local observation during training; discarded at execution time.
+- Setting `critic="local"` yields IPPO (decentralized critic ablation).
 
-Referencia: Yu et al. (2022), "The Surprising Effectiveness of PPO in Cooperative
+Reference: Yu et al. (2022), "The Surprising Effectiveness of PPO in Cooperative
 Multi-Agent Games".
 """
-import os
+
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 
 from .core import N_ACTIONS, GridSwarm, ScenarioConfig
 
 
-def mlp(inp, out, hidden=128):
-    return nn.Sequential(nn.Linear(inp, hidden), nn.Tanh(), nn.Linear(hidden, hidden), nn.Tanh(), nn.Linear(hidden, out))
+def mlp(inp: int, out: int, hidden: int = 128) -> nn.Sequential:
+    """Build a 3-layer Tanh MLP matching the browser simulator's neural policy format."""
+    return nn.Sequential(
+        nn.Linear(inp, hidden),
+        nn.Tanh(),
+        nn.Linear(hidden, hidden),
+        nn.Tanh(),
+        nn.Linear(hidden, out),
+    )
 
 
 class Actor(nn.Module):
-    def __init__(self, obs_dim, hidden=128):
+    """Categorical policy network over the 5 discrete grid actions."""
+
+    def __init__(self, obs_dim: int, hidden: int = 128) -> None:
         super().__init__()
         self.net = mlp(obs_dim, N_ACTIONS, hidden)
 
-    def forward(self, obs):
+    def forward(self, obs: torch.Tensor) -> torch.distributions.Categorical:
         return torch.distributions.Categorical(logits=self.net(obs))
 
 
 class Critic(nn.Module):
-    def __init__(self, inp_dim, hidden=128):
+    """Value network consuming either `[obs, global_state]` (MAPPO) or `obs` (IPPO)."""
+
+    def __init__(self, inp_dim: int, hidden: int = 128) -> None:
         super().__init__()
         self.net = mlp(inp_dim, 1, hidden)
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x).squeeze(-1)
 
 
 @dataclass
 class MAPPOConfig:
+    """Hyperparameters for MAPPO / IPPO training."""
+
     critic: str = "central"  # "central" (MAPPO/CTDE) | "local" (IPPO)
     n_envs: int = 16
     rollout: int = 64
-    total_steps: int = 800_000  # pasos de entorno (no de agente)
+    total_steps: int = 800_000  # environment steps (not agent-steps)
     lr: float = 5e-4
     gamma: float = 0.98
     lam: float = 0.95
@@ -61,7 +75,9 @@ class MAPPOConfig:
 
 
 class MAPPO:
-    def __init__(self, scenario: ScenarioConfig, cfg: MAPPOConfig):
+    """Multi-Agent PPO trainer with parameter-shared actor and central or local critic."""
+
+    def __init__(self, scenario: ScenarioConfig, cfg: MAPPOConfig) -> None:
         self.sc = scenario
         self.cfg = cfg
         torch.manual_seed(cfg.seed)
@@ -70,26 +86,32 @@ class MAPPO:
         self.critic = Critic(crit_in, cfg.hidden)
         self.opt = torch.optim.Adam(list(self.actor.parameters()) + list(self.critic.parameters()), lr=cfg.lr)
 
-    # ------------------------------------------------------------- utilidades
-    def _critic_in(self, obs, state):
-        """obs: (..., n, obs_dim), state: (..., state_dim)."""
+    # ------------------------------------------------------------- utilities
+    def _critic_in(self, obs: np.ndarray, state: np.ndarray) -> np.ndarray:
+        """Assemble critic input from `obs: (..., n, obs_dim)` and `state: (..., state_dim)`."""
         if self.cfg.critic == "local":
             return obs
         st = np.broadcast_to(state[..., None, :], obs.shape[:-1] + state.shape[-1:])
         return np.concatenate([obs, st], axis=-1)
 
     @staticmethod
-    def _observe(sim: GridSwarm):
+    def _observe(sim: GridSwarm) -> tuple[np.ndarray, np.ndarray]:
         return np.stack([sim.observe(i) for i in range(sim.n)]), sim.global_state()
 
     @torch.no_grad()
     def act(self, obs: np.ndarray, deterministic: bool = True) -> np.ndarray:
+        """Sample or greedily select actions from a batch of local observations."""
         dist = self.actor(torch.as_tensor(obs, dtype=torch.float32))
         a = dist.probs.argmax(-1) if deterministic else dist.sample()
         return a.numpy()
 
-    # --------------------------------------------------------- entrenamiento
-    def train(self, log_path: str | None = None, verbose: bool = True):
+    # -------------------------------------------------------------- training
+    def train(
+        self,
+        log_path: str | Path | None = None,
+        verbose: bool = True,
+    ) -> list[tuple[int, float, float, float, float]]:
+        """Run on-policy rollouts and PPO updates; optionally write a training-curve CSV."""
         c, sc = self.cfg, self.sc
         E, T, N = c.n_envs, c.rollout, sc.n_agents
         rng = np.random.default_rng(c.seed)
@@ -101,7 +123,7 @@ class MAPPO:
         for e, s in enumerate(sims):
             obs[e], state[e] = self._observe(s)
 
-        log = []
+        log: list[tuple[int, float, float, float, float]] = []
         ep_stats = []
         steps, it, t0 = 0, 0, time.time()
         while steps < c.total_steps:
@@ -112,7 +134,7 @@ class MAPPO:
             B_val = np.zeros((T, E, N), np.float32)
             B_rew = np.zeros((T, E, N), np.float32)
             B_active = np.zeros((T, E, N), bool)
-            B_cont = np.zeros((T, E, N), np.float32)  # 1 si la trayectoria del agente continúa en t+1
+            B_cont = np.zeros((T, E, N), np.float32)  # 1 if agent trajectory continues at t+1
 
             for t in range(T):
                 active = np.array([~s.reached for s in sims])
@@ -131,7 +153,7 @@ class MAPPO:
                     B_rew[t, e] = r
                     o2, st2 = self._observe(s)
                     if done or trunc:
-                        if trunc:  # bootstrap del valor para agentes que no llegaron (truncamiento, no terminal)
+                        if trunc:  # bootstrap value for unfinished agents on time-limit truncation
                             with torch.no_grad():
                                 cin2 = self._critic_in(o2[None], st2[None])[0]
                                 v2 = self.critic(torch.as_tensor(cin2)).numpy()
@@ -145,7 +167,7 @@ class MAPPO:
                     obs[e], state[e] = o2, st2
             steps += T * E
 
-            # GAE (valor siguiente = valor del mismo agente en t+1 si su trayectoria continúa)
+            # GAE (next value = same agent's value at t+1 while its trajectory continues)
             with torch.no_grad():
                 next_v = self.critic(torch.as_tensor(self._critic_in(obs, state))).numpy()
             adv = np.zeros((T, E, N), np.float32)
@@ -179,13 +201,21 @@ class MAPPO:
                     loss = pg + c.vf_coef * vl - c.ent_coef * dist.entropy().mean()
                     self.opt.zero_grad()
                     loss.backward()
-                    nn.utils.clip_grad_norm_(list(self.actor.parameters()) + list(self.critic.parameters()), c.max_grad_norm)
+                    nn.utils.clip_grad_norm_(
+                        list(self.actor.parameters()) + list(self.critic.parameters()), c.max_grad_norm
+                    )
                     self.opt.step()
 
             it += 1
             if ep_stats:
                 recent = np.array(ep_stats[-200:], dtype=float)
-                row = (steps, recent[:, 0].mean(), recent[:, 3].mean(), recent[:, 1].mean(), recent[:, 2].mean())
+                row = (
+                    steps,
+                    float(recent[:, 0].mean()),
+                    float(recent[:, 3].mean()),
+                    float(recent[:, 1].mean()),
+                    float(recent[:, 2].mean()),
+                )
                 log.append(row)
                 if verbose and it % 10 == 0:
                     print(
@@ -194,24 +224,34 @@ class MAPPO:
                         flush=True,
                     )
         if log_path:
-            os.makedirs(os.path.dirname(log_path), exist_ok=True)
-            with open(log_path, "w") as f:
+            out_log = Path(log_path)
+            out_log.parent.mkdir(parents=True, exist_ok=True)
+            with out_log.open("w", encoding="utf-8") as f:
                 f.write("pasos,exito_equipo,fraccion_en_meta,colisiones,duracion\n")
-                for r in log:
-                    f.write(",".join(f"{v:.4f}" if isinstance(v, float) else str(v) for v in r) + "\n")
+                f.writelines(
+                    ",".join(f"{v:.4f}" if isinstance(v, float) else str(v) for v in r) + "\n" for r in log
+                )
         return log
 
-    # ------------------------------------------------------------ guardado
-    def save(self, path: str):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+    # --------------------------------------------------------- persistence
+    def save(self, path: str | Path) -> None:
+        """Save actor, critic, config, and observation metadata to a `.pt` checkpoint."""
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         torch.save(
-            {"actor": self.actor.state_dict(), "critic": self.critic.state_dict(), "cfg": asdict(self.cfg),
-             "obs_dim": self.sc.obs_dim, "scenario": self.sc.name},
-            path,
+            {
+                "actor": self.actor.state_dict(),
+                "critic": self.critic.state_dict(),
+                "cfg": asdict(self.cfg),
+                "obs_dim": self.sc.obs_dim,
+                "scenario": self.sc.name,
+            },
+            out_path,
         )
 
     @staticmethod
-    def load_actor(path: str) -> Actor:
+    def load_actor(path: str | Path) -> Actor:
+        """Load the decentralized actor network in eval mode from a `.pt` checkpoint."""
         ck = torch.load(path, map_location="cpu", weights_only=False)
         actor = Actor(ck["obs_dim"], ck["cfg"]["hidden"])
         actor.load_state_dict(ck["actor"])
@@ -220,21 +260,21 @@ class MAPPO:
 
 
 class MAPPOPolicy:
-    """Ejecución descentralizada: cada dron aplica el actor a su observación local."""
+    """Decentralized execution wrapper: applies the shared actor to each drone's local observation."""
 
-    def __init__(self, path: str, deterministic: bool = True):
+    def __init__(self, path: str | Path, deterministic: bool = True) -> None:
         self.actor = MAPPO.load_actor(path)
         self.deterministic = deterministic
         self.obs_len = next(self.actor.parameters()).shape[1]
 
-    def reset(self):
+    def reset(self) -> None:
         pass
 
     def act_all(self, sim: GridSwarm) -> np.ndarray:
         return self.predict_actions(self.observe_all(sim))
 
     def observe_all(self, sim: GridSwarm) -> np.ndarray:
-        hint = self.obs_len > sim.cfg.with_(global_hint=False).obs_dim  # modelo "+ mapa"
+        hint = self.obs_len > sim.cfg.with_(global_hint=False).obs_dim  # "+ mapa" checkpoint
         return np.stack([sim.observe(i, hint=hint) for i in range(sim.n)])
 
     @torch.no_grad()

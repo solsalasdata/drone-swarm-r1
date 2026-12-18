@@ -1,10 +1,11 @@
-"""Entornos con API estándar sobre el simulador `GridSwarm`.
+"""Standard RL environment wrappers over the `GridSwarm` 2D simulator.
 
-- `DroneNavEnv`: Gymnasium, un dron (compatible con Stable-Baselines3).
-- `SwarmParallelEnv`: PettingZoo ParallelEnv, N drones con observaciones locales
-  y un estado global (`state()`) para el crítico centralizado (CTDE).
+- `DroneNavEnv`: Single-drone Gymnasium environment (Stable-Baselines3 compatible).
+- `SwarmParallelEnv`: Multi-agent PettingZoo `ParallelEnv` exposing local per-drone
+  observations and a global `state()` vector for centralized critics (CTDE / MAPPO).
 """
-import functools
+
+from typing import Any, ClassVar
 
 import gymnasium as gym
 import numpy as np
@@ -15,16 +16,16 @@ from . import scenarios
 from .core import N_ACTIONS, GridSwarm, ScenarioConfig
 
 
-def _resolve(scenario) -> ScenarioConfig:
+def _resolve(scenario: str | ScenarioConfig) -> ScenarioConfig:
     return scenarios.get(scenario) if isinstance(scenario, str) else scenario
 
 
 class DroneNavEnv(gym.Env):
-    """Navegación de un dron con obstáculos (estáticos y/o dinámicos) y sensores opcionalmente ruidosos."""
+    """Single-drone 2D navigation environment with static/dynamic obstacles and optional sensor noise."""
 
-    metadata = {"render_modes": ["ansi"]}
+    metadata: ClassVar[dict[str, list[str]]] = {"render_modes": ["ansi"]}
 
-    def __init__(self, scenario="estatico", render_mode=None):
+    def __init__(self, scenario: str | ScenarioConfig = "estatico", render_mode: str | None = None) -> None:
         super().__init__()
         cfg = _resolve(scenario)
         if cfg.n_agents != 1:
@@ -35,15 +36,19 @@ class DroneNavEnv(gym.Env):
         self.action_space = spaces.Discrete(N_ACTIONS)
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(cfg.obs_dim,), dtype=np.float32)
 
-    def reset(self, seed=None, options=None):
+    def reset(
+        self,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
         if seed is not None:
             self.sim.seed(seed)
         self.sim.reset()
         return self.sim.observe(0), self._info()
 
-    def _info(self, extra=None):
-        info = {
+    def _info(self, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        info: dict[str, Any] = {
             "collisions": int(self.sim.collisions[0]),
             "success": bool(self.sim.reached[0]),
             "steps": self.sim.t,
@@ -54,67 +59,85 @@ class DroneNavEnv(gym.Env):
             info.update(extra)
         return info
 
-    def step(self, action):
+    def step(self, action: int | np.integer) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         rewards, _ = self.sim.step([int(action)])
         terminated = self.sim.all_reached
         truncated = (not terminated) and self.sim.timeout
         return self.sim.observe(0), float(rewards[0]), terminated, truncated, self._info()
 
-    def render(self):
+    def render(self) -> str | None:
         if self.render_mode == "ansi":
             return self.sim.render_text()
         return None
 
 
 class SwarmParallelEnv(ParallelEnv):
-    """Enjambre de N drones (PettingZoo Parallel API).
+    """Multi-agent drone swarm environment (PettingZoo Parallel API).
 
-    Los drones que llegan a su meta quedan en ella (como en un espectáculo de luces)
-    y siguen en la lista de agentes hasta el final del episodio con acción ignorada,
-    lo que simplifica el entrenamiento MAPPO con número fijo de agentes.
+    Drones that reach their goal remain in place (as in a drone light show) and stay
+    in `agents` with ignored actions until the episode ends, simplifying fixed-size
+    MAPPO training.
     """
 
-    metadata = {"render_modes": ["ansi"], "name": "drone_swarm_v1"}
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": ["ansi"], "name": "drone_swarm_v1"}
 
-    def __init__(self, scenario="colaborativo", render_mode=None, seed=None):
+    def __init__(
+        self,
+        scenario: str | ScenarioConfig = "colaborativo",
+        render_mode: str | None = None,
+        seed: int | None = None,
+    ) -> None:
         self.cfg = _resolve(scenario)
         self.sim = GridSwarm(self.cfg, seed=seed)
         self.possible_agents = [f"dron_{i}" for i in range(self.cfg.n_agents)]
-        self.agents = []
+        self.agents: list[str] = []
         self.render_mode = render_mode
+        self._obs_space = spaces.Box(-np.inf, np.inf, shape=(self.cfg.obs_dim,), dtype=np.float32)
+        self._act_space = spaces.Discrete(N_ACTIONS)
 
-    @functools.lru_cache(maxsize=None)
-    def observation_space(self, agent):
-        return spaces.Box(-np.inf, np.inf, shape=(self.cfg.obs_dim,), dtype=np.float32)
+    def observation_space(self, agent: str) -> spaces.Box:
+        return self._obs_space
 
-    @functools.lru_cache(maxsize=None)
-    def action_space(self, agent):
-        return spaces.Discrete(N_ACTIONS)
+    def action_space(self, agent: str) -> spaces.Discrete:
+        return self._act_space
 
     @property
-    def state_space(self):
+    def state_space(self) -> spaces.Box:
         return spaces.Box(-np.inf, np.inf, shape=(self.cfg.state_dim,), dtype=np.float32)
 
-    def state(self):
+    def state(self) -> np.ndarray:
         return self.sim.global_state()
 
-    def _obs(self):
+    def _obs(self) -> dict[str, np.ndarray]:
         return {a: self.sim.observe(i) for i, a in enumerate(self.possible_agents)}
 
-    def _infos(self):
+    def _infos(self) -> dict[str, dict[str, Any]]:
         return {
             a: {"collisions": int(self.sim.collisions[i]), "reached": bool(self.sim.reached[i])}
             for i, a in enumerate(self.possible_agents)
         }
 
-    def reset(self, seed=None, options=None):
+    def reset(
+        self,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, np.ndarray], dict[str, dict[str, Any]]]:
         if seed is not None:
             self.sim.seed(seed)
         self.sim.reset()
         self.agents = list(self.possible_agents)
         return self._obs(), self._infos()
 
-    def step(self, actions):
+    def step(
+        self,
+        actions: dict[str, int | np.integer],
+    ) -> tuple[
+        dict[str, np.ndarray],
+        dict[str, float],
+        dict[str, bool],
+        dict[str, bool],
+        dict[str, dict[str, Any]],
+    ]:
         acts = [int(actions.get(a, 0)) for a in self.possible_agents]
         rewards, _ = self.sim.step(acts)
         done = self.sim.all_reached
@@ -128,7 +151,7 @@ class SwarmParallelEnv(ParallelEnv):
             self.agents = []
         return obs, rew, terms, truncs, infos
 
-    def render(self):
+    def render(self) -> str | None:
         if self.render_mode == "ansi":
             return self.sim.render_text()
         return None

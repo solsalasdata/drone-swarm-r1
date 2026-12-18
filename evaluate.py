@@ -99,11 +99,13 @@ def write_manifest(out_dir, manifest):
     tmp.replace(path)
 
 
-def add_run_options(ap):
-    ap.add_argument("--episodes", type=int, default=100)
-    ap.add_argument("--dynamics", choices=DYNAMICS, default=EXOGENOUS_DYNAMICS)
-    ap.add_argument("--out-dir", type=Path, help="directorio nuevo (por defecto runs/eval/...)")
-    ap.add_argument("--allow-partial", action="store_true", help="permite una corrida incompleta, sin fusionar CSV")
+def add_run_options(ap: argparse.ArgumentParser) -> None:
+    """Register shared evaluation run options on an argument parser."""
+    ap.add_argument("--episodes", type=int, default=100, help="paired episodes per scenario and method")
+    ap.add_argument("--dynamics", choices=DYNAMICS, default=EXOGENOUS_DYNAMICS, help="simulation dynamics variant")
+    ap.add_argument("--seed", type=int, default=EVAL_SEED, help="base episode seed (default: 10000)")
+    ap.add_argument("--out-dir", type=Path, help="new output directory (default: runs/eval/...)")
+    ap.add_argument("--allow-partial", action="store_true", help="allow subset/missing checkpoints without merging CSVs")
 
 
 P_VALUES = ["colisiones_p_pareada", "tiempo_mision_p_pareada", "exito_p_mcnemar",
@@ -212,7 +214,7 @@ def plot(summary, out_dir):
         fig, axes = plt.subplots(len(metrics), 1, figsize=(10, 9), sharex=True)
         x = np.arange(len(scs))
         w = 0.8 / len(methods)
-        for ax, (m, label, k) in zip(axes, metrics):
+        for ax, (m, label, k) in zip(axes, metrics, strict=True):
             for j, meth in enumerate(methods):
                 d = sub[sub.metodo == meth].set_index("escenario").reindex(scs)
                 ax.bar(x + (j - (len(methods) - 1) / 2) * w, k * d[f"{m}_media"], w * 0.92,
@@ -228,11 +230,33 @@ def plot(summary, out_dir):
         fig.savefig(os.path.join(out_dir, f"comparacion_{group_name}.png"), dpi=160)
         plt.close(fig)
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser for experimental evaluation."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_run_options(ap)
-    ap.add_argument("--scenarios", nargs="+", choices=[*SINGLE_MODEL, *MULTI_MODEL])
-    args = ap.parse_args()
+    ap.add_argument("--scenarios", nargs="+", choices=[*SINGLE_MODEL, *MULTI_MODEL], help="subset of scenarios")
+    ap.add_argument("--no-plots", action="store_true", help="skip generating matplotlib comparison figures")
+    ap.add_argument(
+        "--plot-from",
+        type=Path,
+        default=None,
+        help="regenerate comparison figures from an existing resumen.csv without running episodes",
+    )
+    return ap
+
+
+def main(argv=None):
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.plot_from is not None:
+        if not args.plot_from.is_file():
+            ap.error(f"summary CSV not found: {args.plot_from}")
+        out_dir = (args.out_dir or (Path(ROOT) / "runs" / "figures")).resolve()
+        if any(out_dir == p or p in out_dir.parents for p in (Path(RESULTS_DIR), Path(MODELS_DIR), Path(ROOT) / "docs")):
+            ap.error("El directorio de salida no puede estar dentro de results/, models/ ni docs/.")
+        plot(pd.read_csv(args.plot_from), out_dir)
+        print(f"Figures saved to {out_dir}")
+        return
     if args.episodes < 1:
         ap.error("--episodes debe ser positivo")
     names = list(dict.fromkeys(args.scenarios or [*SINGLE_MODEL, *MULTI_MODEL]))
@@ -242,7 +266,7 @@ def main():
 
     cfgs = {sc: scenarios.get(sc).with_(dynamics=args.dynamics) for sc in names}
     matrix = {sc: policy_matrix(sc) for sc in names}
-    seeds = range(EVAL_SEED, EVAL_SEED + args.episodes)
+    seeds = range(args.seed, args.seed + args.episodes)
     try:
         missing = validate_matrix(matrix, args.allow_partial)
         out, manifest = create_run(args.out_dir, "evaluate", cfgs, matrix, missing, seeds,
@@ -282,7 +306,8 @@ def main():
     summary.round(4).to_csv(os.path.join(out, "resumen.csv"), index=False)
     st = statistics(df)
     st.assign(dinamica=args.dynamics).to_csv(out / "pruebas_estadisticas.csv", index=False)
-    plot(summary, out / "figures")
+    if not args.no_plots:
+        plot(summary, out / "figures")
     manifest["status"] = "complete"
     write_manifest(out, manifest)
     print(f"\nResultados en {out}")

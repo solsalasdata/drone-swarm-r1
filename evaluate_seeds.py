@@ -44,7 +44,7 @@ def main():
         print("Checkpoints omitidos (ver manifest.json):", ", ".join(sorted({r["checkpoint"] for r in missing})))
 
     rows = []
-    for method, (prefix, suffix, scs) in GROUPS.items():
+    for method, (prefix, _suffix, scs) in GROUPS.items():
         for train_seed in TRAIN_SEEDS:
             key = f"{method}_s{train_seed}"
             available = [sc for sc in scs if (sc, key) not in omitted]

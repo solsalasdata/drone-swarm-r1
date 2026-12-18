@@ -1,15 +1,26 @@
-"""Ejecución común para evaluación, grabación y medición de episodios."""
+"""Shared episode runner for evaluation, web recording, and latency benchmarking."""
+
+from collections.abc import Callable
 from time import perf_counter_ns
+from typing import Any
 
 import numpy as np
 
-from .core import GridSwarm
+from .core import GridSwarm, ScenarioConfig
 from .policies import RandomPolicy
 
 EVAL_SEED = 10_000
 
 
-def run_episode(policy, cfg, seed, *, on_frame=None, on_timing=None):
+def run_episode(
+    policy: Any,
+    cfg: ScenarioConfig,
+    seed: int,
+    *,
+    on_frame: Callable[[GridSwarm], None] | None = None,
+    on_timing: Callable[[str, int], None] | None = None,
+) -> dict[str, int | float]:
+    """Execute one episode with a paired seed and return per-episode metrics."""
     import torch
 
     torch.manual_seed(seed)

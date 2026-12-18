@@ -58,8 +58,12 @@ def main():
             policy = load_policy(method, ck)
             run_episode(policy, cfg, EVAL_SEED - 1)
             timings = defaultdict(list)
+
+            def _record_timing(stage: str, ns: int, bucket: dict[str, list[int]] = timings) -> None:
+                bucket[stage].append(ns)
+
             for seed in seeds:
-                run_episode(policy, cfg, seed, on_timing=lambda stage, ns: timings[stage].append(ns))
+                run_episode(policy, cfg, seed, on_timing=_record_timing)
             for stage, values in timings.items():
                 p50, p95 = np.percentile(values, [50, 95]) / 1e6
                 rows.append({"escenario": name, "dinamica": args.dynamics, "grilla": cfg.size,

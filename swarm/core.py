@@ -213,7 +213,7 @@ class GridSwarm:
             starts = self._sample_starts(free_s)
             dists = [bfs_distances(static, g) for g in goals]
             min_d = max(1, int(cfg.min_goal_frac * cfg.size))
-            if all(np.isfinite(d[s[0], s[1]]) and d[s[0], s[1]] >= min_d for d, s in zip(dists, starts)):
+            if all(np.isfinite(d[s[0], s[1]]) and d[s[0], s[1]] >= min_d for d, s in zip(dists, starts, strict=True)):
                 break
         else:  # pragma: no cover
             raise RuntimeError("no se pudo generar un escenario alcanzable")
@@ -249,7 +249,7 @@ class GridSwarm:
         for _ in range(self.n):
             gps_seed, odom_seed = self.sensor_rng.integers(2**63, size=2)
             self.sensors.append(PositionSensor(cfg.sensor, np.random.default_rng(gps_seed), np.random.default_rng(odom_seed)))
-        self.est = np.array([s.reset(p) for s, p in zip(self.sensors, self.pos)])
+        self.est = np.array([s.reset(p) for s, p in zip(self.sensors, self.pos, strict=True)])
 
     # ------------------------------------------------------------------- step
     def _in_bounds(self, p) -> bool:
@@ -501,7 +501,7 @@ class GridSwarm:
             grid[y][x] = "#"
         for x, y in self.dyn:
             grid[y][x] = "o"
-        for i, (x, y) in enumerate(self.goals):
+        for x, y in self.goals:
             grid[y][x] = "G"
         for i, (x, y) in enumerate(self.pos):
             grid[y][x] = str(i % 10)

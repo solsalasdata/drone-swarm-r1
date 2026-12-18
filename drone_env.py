@@ -4,13 +4,15 @@ Se conserva por compatibilidad con el Anexo 7.13 de la tesis. Los experimentos
 nuevos usan `swarm.envs.DroneNavEnv` (un dron) y `swarm.envs.SwarmParallelEnv`
 (enjambre multiagente).
 """
+from typing import ClassVar
+
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
 
 class DroneSwarmEnv(gym.Env):
-    metadata = {"render_modes": []}
+    metadata: ClassVar[dict[str, list[str]]] = {"render_modes": []}
 
     def __init__(self, max_steps: int = 100):
         super().__init__()
