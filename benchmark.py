@@ -33,12 +33,12 @@ def main():
                     default=["dinamico", "no_visto_grande", "colaborativo", "show_luces"])
     ap.add_argument("--threads", type=int, default=1)
     args = ap.parse_args()
-    if min(args.episodes, args.threads) < 1:
-        ap.error("--episodes y --threads deben ser positivos")
+    if min(args.episodes, args.threads) < 1 or args.seed < 0:
+        ap.error("--episodes y --threads deben ser positivos y --seed no negativo")
     torch.set_num_threads(args.threads)
     configs = {name: scenarios.get(name).with_(dynamics=args.dynamics) for name in args.scenarios}
     matrix = {name: policy_matrix(name) for name in configs}
-    warmup_seed = args.seed - 1
+    warmup_seed = args.seed - 1 if args.seed > 0 else args.seed + args.episodes
     seeds = range(args.seed, args.seed + args.episodes)
     try:
         missing = validate_matrix(matrix, args.allow_partial)
