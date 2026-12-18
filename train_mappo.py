@@ -45,6 +45,15 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def default_run_name(scenario: str, *, critic: str, mapa: bool, dynamics: str, seed: int) -> str:
+    """Build the default checkpoint/log stem, isolating non-legacy dynamics from published models."""
+    algo = "mappo" if critic == "central" else "ippo"
+    if mapa:
+        algo += "_mapa"
+    dyn_tag = "" if dynamics == LEGACY_DYNAMICS else f"_{dynamics}"
+    return f"{algo}_{scenario}{dyn_tag}_s{seed}"
+
+
 def train_mappo(args: argparse.Namespace) -> Path:
     """Train and save a MAPPO / IPPO policy according to parsed CLI arguments."""
     torch.set_num_threads(1)
@@ -52,7 +61,9 @@ def train_mappo(args: argparse.Namespace) -> Path:
     algo = "mappo" if args.critic == "central" else "ippo"
     if args.mapa:
         algo += "_mapa"
-    name = args.name or f"{algo}_{args.scenario}_s{args.seed}"
+    name = args.name or default_run_name(
+        args.scenario, critic=args.critic, mapa=args.mapa, dynamics=args.dynamics, seed=args.seed
+    )
     cfg = MAPPOConfig(
         critic=args.critic,
         total_steps=args.steps,

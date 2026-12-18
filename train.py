@@ -74,11 +74,17 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def default_run_name(scenario: str, *, mapa: bool, dynamics: str, seed: int) -> str:
+    """Build the default checkpoint/log stem, isolating non-legacy dynamics from published models."""
+    prefix = "ppo_mapa" if mapa else "ppo"
+    dyn_tag = "" if dynamics == LEGACY_DYNAMICS else f"_{dynamics}"
+    return f"{prefix}_{scenario}{dyn_tag}_s{seed}"
+
+
 def train_ppo(args: argparse.Namespace) -> Path:
     """Train and save a single-drone PPO policy according to parsed CLI arguments."""
     set_global_seed(args.seed)
-    prefix = "ppo_mapa" if args.mapa else "ppo"
-    name = args.name or f"{prefix}_{args.scenario}_s{args.seed}"
+    name = args.name or default_run_name(args.scenario, mapa=args.mapa, dynamics=args.dynamics, seed=args.seed)
     sc = scenarios.get(args.scenario).with_(global_hint=args.mapa, dynamics=args.dynamics)
     env = make_vec_env(DroneNavEnv, n_envs=args.n_envs, seed=args.seed, env_kwargs={"scenario": sc})
     model = PPO(
