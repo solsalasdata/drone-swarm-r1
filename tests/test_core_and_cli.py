@@ -10,6 +10,7 @@ import train_mappo
 from swarm import scenarios
 from swarm.astar import AStarAgent, astar
 from swarm.core import (
+    LEGACY_DYNAMICS,
     SYMMETRIC_DYNAMICS,
     GridSwarm,
     RewardConfig,
@@ -105,11 +106,36 @@ def test_astar_edge_cases_and_fallback():
 
 # ----------------------------------------------------------------- CLI smoke
 def test_cli_parsers_accept_new_flags():
-    t_args = train.build_parser().parse_args(["--scenario", "dinamico", "--mapa", "--timesteps", "100", "--dynamics", SYMMETRIC_DYNAMICS])
-    assert t_args.mapa and t_args.timesteps == 100 and t_args.dynamics == SYMMETRIC_DYNAMICS
+    t_args = train.build_parser().parse_args(
+        ["--scenario", "dinamico", "--mapa", "--sin-memoria", "--timesteps", "100", "--dynamics", SYMMETRIC_DYNAMICS]
+    )
+    assert t_args.mapa and t_args.sin_memoria and t_args.timesteps == 100 and t_args.dynamics == SYMMETRIC_DYNAMICS
+    assert (
+        train.default_run_name("dinamico", mapa=True, dynamics=LEGACY_DYNAMICS, seed=0, sin_memoria=True)
+        == "ppo_mapa_sinmem_dinamico_s0"
+    )
 
-    m_args = train_mappo.build_parser().parse_args(["--scenario", "colaborativo", "--critic", "local", "--mapa", "--steps", "64"])
-    assert m_args.critic == "local" and m_args.mapa and m_args.steps == 64
+    m_args = train_mappo.build_parser().parse_args(
+        [
+            "--scenario", "colaborativo", "--critic", "local", "--mapa", "--comm",
+            "--sin-memoria", "--paso", "-1.0", "--colision", "-8.0", "--ent", "0.02",
+            "--curriculum", "--steps", "64",
+        ]
+    )
+    assert m_args.critic == "local" and m_args.mapa and m_args.comm and m_args.sin_memoria
+    assert m_args.paso == -1.0 and m_args.colision == -8.0 and m_args.ent == 0.02 and m_args.curriculum
+    assert (
+        train_mappo.default_run_name(
+            "colaborativo", critic="central", mapa=True, dynamics=LEGACY_DYNAMICS, seed=0, comm=True, paso=-0.3
+        )
+        == "mappo_mapa_com_tiempo_colaborativo_s0"
+    )
+    assert (
+        train_mappo.default_run_name(
+            "colaborativo", critic="central", mapa=True, dynamics=LEGACY_DYNAMICS, seed=1, paso=-1.0
+        )
+        == "mappo_mapa_tiempo10_colaborativo_s1"
+    )
 
     e_args = evaluate.build_parser().parse_args(["--episodes", "5", "--seed", "42", "--no-plots", "--allow-partial"])
     assert e_args.episodes == 5 and e_args.seed == 42 and e_args.no_plots

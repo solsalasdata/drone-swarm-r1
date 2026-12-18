@@ -15,7 +15,7 @@ import torch
 
 from swarm import scenarios
 from swarm.core import GridSwarm
-from swarm.policies import WEB_POLICIES, policy_matrix
+from swarm.policies import WEB_POLICIES, web_policy_filename
 from swarm.utils import MODELS_DIR, ROOT
 
 
@@ -43,7 +43,7 @@ def b64(a):
 def main():
     out = []
     for train_sc, method, label in WEB_POLICIES:
-        fname = policy_matrix(train_sc, historical=True)[method]
+        fname = web_policy_filename(train_sc, method)
         path = os.path.join(MODELS_DIR, fname)
         if not os.path.exists(path):
             print(f"(no está {fname}, se omite)")
@@ -51,7 +51,12 @@ def main():
         mods = layers_of(path)
         in_dim = mods[0].weight.shape[1]
         base = scenarios.get(train_sc).with_(global_hint=False)
-        hint = in_dim > base.obs_dim
+        comm = False
+        if path.endswith(".pt"):
+            flags = torch.load(path, map_location="cpu", weights_only=False).get("obs_flags") or {}
+            comm = bool(flags.get("comm", False))
+        hint = in_dim > base.with_(comm=comm).obs_dim
+        base = base.with_(comm=comm)
         # Caso de prueba: una observación real y los logits que da PyTorch
         sim = GridSwarm(base, seed=123)
         sim.reset()
@@ -60,7 +65,7 @@ def main():
             x = torch.as_tensor(obs)
             logits = mods[2](torch.tanh(mods[1](torch.tanh(mods[0](x))))).numpy()
         out.append({
-            "id": fname.rsplit(".", 1)[0], "label": label, "hint": bool(hint), "in": int(in_dim),
+            "id": fname.rsplit(".", 1)[0], "label": label, "hint": bool(hint), "comm": comm, "in": int(in_dim),
             "layers": [{"w": b64(m.weight.detach().numpy()), "b": b64(m.bias.detach().numpy()),
                         "rows": int(m.weight.shape[0]), "cols": int(m.weight.shape[1])} for m in mods],
             "test": {"obs": np.round(obs, 6).tolist(), "logits": np.round(logits, 5).tolist()},

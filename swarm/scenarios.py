@@ -55,3 +55,40 @@ def get(name: str) -> ScenarioConfig:
     if name not in SCENARIOS:
         raise KeyError(f"Escenario desconocido '{name}'. Opciones: {sorted(SCENARIOS)}")
     return SCENARIOS[name]
+
+
+# --- Escalado del enjambre (no se usan en entrenamiento) ---
+SCENARIOS["escala_8"] = ScenarioConfig(
+    name="escala_8", size=16, n_agents=8, n_static=24, n_dynamic=10, max_steps=90,
+    formation="aleatoria", min_goal_frac=0.5, reward=RewardConfig(sharing=0.5),
+)
+SCENARIOS["escala_16"] = ScenarioConfig(
+    name="escala_16", size=20, n_agents=16, n_static=38, n_dynamic=16, max_steps=110,
+    formation="aleatoria", min_goal_frac=0.35, reward=RewardConfig(sharing=0.5),
+)
+SCALE = ["colaborativo", "escala_8", "escala_16"]
+
+
+def curriculum_sampler(base: ScenarioConfig, max_agents: int = 6, ramp: float = 0.6, base_start: bool = False):
+    """Currículum con escenarios variados para el enjambre (H4).
+
+    En cada episodio sortea la cantidad de drones, los obstáculos, la formación de las metas y
+    la zona de despegue. La cantidad máxima de drones crece de 2 a `max_agents` durante la
+    primera fracción `ramp` del entrenamiento (de fácil a difícil). Nunca usa las formaciones en
+    V ni en cuadrado, para que show_luces y no_visto_enjambre sigan siendo escenarios no vistos.
+    Con `base_start=True` también sortea el despegue desde una base (filas inferiores).
+    """
+
+    def sample(rng, progress: float) -> ScenarioConfig:
+        n_hi = 2 + int(round((max_agents - 2) * min(1.0, progress / ramp)))
+        n = int(rng.integers(2, n_hi + 1))
+        return base.with_(
+            name="curriculum", n_agents=n,
+            n_static=int(rng.integers(6, 17)), n_dynamic=int(rng.integers(2, 9)),
+            move_prob=float(rng.uniform(0.5, 0.9)),
+            formation=str(rng.choice(["aleatoria", "linea"])),
+            start_zone=str(rng.choice(["aleatoria", "base"])) if base_start else "aleatoria",
+            min_goal_frac=float(rng.uniform(0.3, 0.6)),
+        )
+
+    return sample

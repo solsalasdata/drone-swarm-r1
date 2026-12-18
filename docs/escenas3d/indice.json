@@ -1,0 +1,134 @@
+[
+ {
+  "id": "logistica-drl",
+  "titulo": "Logística urbana · DRL",
+  "descripcion": "4 drones de reparto cruzan una manzana con edificios y obstáculos móviles. MAPPO + mapa + recompensa por tiempo.",
+  "ambiente": "ciudad",
+  "escenario": "colaborativo",
+  "politica": "MAPPO (mappo_mapa_tiempo10_colaborativo_s0)",
+  "semilla": 10026,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 1,
+   "col_columna": 0,
+   "col_movil": 1,
+   "col_dron": 0,
+   "tiempo_s": 18.84999999999957,
+   "decisiones": 16,
+   "recorrido_m": 96.43957935246296,
+   "energia_Ns": 809.5853727863728
+  }
+ },
+ {
+  "id": "logistica-astar",
+  "titulo": "Logística urbana · A* reactivo",
+  "descripcion": "El mismo episodio (misma semilla, mismo viento) resuelto por A* con rebúsqueda en cada paso.",
+  "ambiente": "ciudad",
+  "escenario": "colaborativo",
+  "politica": "A* reactivo",
+  "semilla": 10026,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 1,
+   "col_columna": 0,
+   "col_movil": 0,
+   "col_dron": 1,
+   "tiempo_s": 19.183333333332886,
+   "decisiones": 16,
+   "recorrido_m": 99.84069327242341,
+   "energia_Ns": 808.674600328397
+  }
+ },
+ {
+  "id": "show-drl",
+  "titulo": "Show de luces · DRL",
+  "descripcion": "6 drones despegan de una base y forman una V. Escenario nunca visto en el entrenamiento.",
+  "ambiente": "noche",
+  "escenario": "show_luces",
+  "politica": "MAPPO (mappo_mapa_tiempo10_colaborativo_s0)",
+  "semilla": 10092,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 2,
+   "col_columna": 0,
+   "col_movil": 2,
+   "col_dron": 0,
+   "tiempo_s": 22.274999999999377,
+   "decisiones": 19,
+   "recorrido_m": 146.74363817698773,
+   "energia_Ns": 1423.145071097745
+  }
+ },
+ {
+  "id": "show-astar",
+  "titulo": "Show de luces · A* reactivo",
+  "descripcion": "El mismo show resuelto por A* reactivo.",
+  "ambiente": "noche",
+  "escenario": "show_luces",
+  "politica": "A* reactivo",
+  "semilla": 10092,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 3,
+   "col_columna": 0,
+   "col_movil": 1,
+   "col_dron": 2,
+   "tiempo_s": 20.758333333332796,
+   "decisiones": 18,
+   "recorrido_m": 146.40187915705314,
+   "energia_Ns": 1345.3683547688047
+  }
+ },
+ {
+  "id": "escala16-drl",
+  "titulo": "16 drones · DRL",
+  "descripcion": "16 drones en una zona de 40 × 40 m, sin reentrenar. MAPPO + mapa + comunicación + tiempo (3M pasos).",
+  "ambiente": "ciudad",
+  "escenario": "escala_16",
+  "politica": "MAPPO (mappo_mapa_com_tiempo_largo_s0)",
+  "semilla": 10001,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 2,
+   "col_columna": 0,
+   "col_movil": 1,
+   "col_dron": 1,
+   "tiempo_s": 61.1583333333305,
+   "decisiones": 51,
+   "recorrido_m": 942.9915411179459,
+   "energia_Ns": 10144.687866176986
+  }
+ },
+ {
+  "id": "rescate-drl",
+  "titulo": "Búsqueda y rescate · DRL",
+  "descripcion": "4 drones llegan a una formación en cuadrado entre árboles, con viento fuerte. Escenario no visto.",
+  "ambiente": "bosque",
+  "escenario": "no_visto_enjambre",
+  "politica": "MAPPO (mappo_mapa_tiempo10_colaborativo_s0)",
+  "semilla": 10003,
+  "viento_sigma": 1.5,
+  "metricas": {
+   "exito": 1,
+   "fraccion_en_meta": 1.0,
+   "colisiones": 2,
+   "col_columna": 0,
+   "col_movil": 0,
+   "col_dron": 2,
+   "tiempo_s": 22.816666666666013,
+   "decisiones": 20,
+   "recorrido_m": 107.65074853242486,
+   "energia_Ns": 999.7433360916906
+  }
+ }
+]

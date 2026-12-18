@@ -45,7 +45,15 @@ WEB_POLICIES = (
     ("colaborativo", "mappo_mapa", "MAPPO + mapa (entrenado en colaborativo)"),
     ("show_luces", "mappo", "MAPPO (entrenado en el show de luces)"),
     ("show_luces", "mappo_mapa", "MAPPO + mapa (entrenado en el show de luces)"),
+    ("colaborativo", "mappo_mapa_tiempo", "MAPPO + mapa + recompensa por tiempo (colaborativo)"),
+    ("colaborativo", "mappo_mapa_tiempo10", "MAPPO + mapa + recompensa por tiempo fuerte (colaborativo)"),
+    ("colaborativo", "mappo_mapa_com_tiempo", "MAPPO + mapa + comunicación + tiempo (colaborativo)"),
 )
+WEB_POLICY_CHECKPOINTS = {
+    "mappo_mapa_tiempo": "mappo_mapa_tiempo_colaborativo_s0.pt",
+    "mappo_mapa_tiempo10": "mappo_mapa_tiempo10_colaborativo_s0.pt",
+    "mappo_mapa_com_tiempo": "mappo_mapa_com_tiempo_colaborativo_s0.pt",
+}
 
 LABELS = {
     "ppo": "PPO (DRL)",
@@ -72,6 +80,7 @@ class SB3Policy:
         self.model = PPO.load(str(path), device="cpu")
         self.deterministic = deterministic
         self.obs_len = self.model.observation_space.shape[0]
+        self.memory = "_sinmem" not in Path(path).name  # ablation: checkpoint trained without visit memory
 
     def reset(self) -> None:
         pass
@@ -80,8 +89,8 @@ class SB3Policy:
         return self.predict_actions(self.observe_all(sim))
 
     def observe_all(self, sim: GridSwarm) -> np.ndarray:
-        hint = self.obs_len > sim.cfg.with_(global_hint=False).obs_dim  # "+ mapa" checkpoint
-        return np.stack([sim.observe(i, hint=hint) for i in range(sim.n)])
+        hint = self.obs_len > sim.cfg.with_(global_hint=False, comm=False).obs_dim  # "+ mapa" checkpoint
+        return np.stack([sim.observe(i, hint=hint, comm=False, memory=self.memory) for i in range(sim.n)])
 
     def predict_actions(self, obs: np.ndarray) -> np.ndarray:
         a, _ = self.model.predict(obs, deterministic=self.deterministic)
@@ -142,6 +151,15 @@ def load_policy(method: str, checkpoint: str | None) -> Any:
     if method == "aleatorio":
         return RandomPolicy()
     return AStarAgent(replan=method == "astar")
+
+
+def web_policy_filename(scenario: str, method: str) -> str:
+    """Return the checkpoint filename for an entry in `WEB_POLICIES`."""
+    if method in WEB_POLICY_CHECKPOINTS:
+        return WEB_POLICY_CHECKPOINTS[method]
+    fname = policy_matrix(scenario, historical=True)[method]
+    assert fname is not None
+    return fname
 
 
 def policies_for(scenario: str) -> tuple[ScenarioConfig, dict[str, Any]]:

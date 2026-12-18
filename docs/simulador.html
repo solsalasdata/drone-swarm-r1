@@ -51,8 +51,8 @@
     <h3>Escenario</h3>
     <div class="row">
       <label>Escenario base <select id="preset"></select></label>
-      <label>Tamaño de la grilla <output id="o_size"></output><input id="size" type="range" min="6" max="20"></label>
-      <label>Drones <output id="o_n_agents"></output><input id="n_agents" type="range" min="1" max="8"></label>
+      <label>Tamaño de la grilla <output id="o_size"></output><input id="size" type="range" min="6" max="24"></label>
+      <label>Drones <output id="o_n_agents"></output><input id="n_agents" type="range" min="1" max="16"></label>
       <label>Obstáculos fijos <output id="o_n_static"></output><input id="n_static" type="range" min="0" max="80"></label>
       <label>Obstáculos móviles <output id="o_n_dynamic"></output><input id="n_dynamic" type="range" min="0" max="30"></label>
       <label>Prob. de que se muevan <output id="o_move_prob"></output><input id="move_prob" type="range" min="0" max="1" step="0.05"></label>
@@ -145,7 +145,8 @@ const NUM = ["size","n_agents","n_static","n_dynamic","move_prob","turn_prob","m
 const SEL = ["layout","formation","start_zone","sensor","dynamics"];
 const PRESET_LABELS = { estatico:"Estático (1 dron)", dinamico:"Dinámico (1 dron)", ruido_gps:"GPS ruidoso (1 dron)", ruido_kalman:"GPS ruidoso + Kalman (1 dron)",
   no_visto_grande:"No visto: grande (1 dron)", no_visto_muros:"No visto: muros (1 dron)", no_visto_rapido:"No visto: rápido (1 dron)",
-  colaborativo:"Colaborativo (4 drones)", show_luces:"Show de luces (6 drones)", no_visto_enjambre:"No visto: enjambre (4 drones)" };
+  colaborativo:"Colaborativo (4 drones)", show_luces:"Show de luces (6 drones)", no_visto_enjambre:"No visto: enjambre (4 drones)",
+  escala_8:"Escalado: 8 drones (16×16)", escala_16:"Escalado: 16 drones (20×20)" };
 let worlds = {}, agents = {}, playing = true, last = 0;
 let displays = {}, animateStep = false;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -169,8 +170,8 @@ function loadPreset(){
   NUM.forEach(k => $(k).value = c[k]);
   SEL.forEach(k => $(k).value = c[k]);
   // método DRL sugerido según el escenario
-  const multi = c.n_agents > 1, show = $("preset").value === "show_luces";
-  const want = multi ? (show ? ["mappo_mapa_show_luces_s0", "mappo_show_luces_s0"] : ["mappo_mapa_colaborativo_s0", "mappo_colaborativo_s0"])
+  const multi = c.n_agents > 1;
+  const want = multi ? ["mappo_mapa_tiempo10_colaborativo_s0", "mappo_mapa_tiempo_colaborativo_s0", "mappo_mapa_colaborativo_s0", "mappo_colaborativo_s0"]
                      : (c.sensor !== "perfecto" ? ["ppo_mapa_ruido_gps_s0", "ppo_ruido_kalman_s0"] : ["ppo_mapa_dinamico_s0", "ppo_dinamico_s0"]);
   const pick = want.find(id => POL.some(p => p.id === id));
   if (pick) $("mA").value = "nn:" + pick;

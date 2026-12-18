@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenario", default="dinamico", choices=sorted(scenarios.SCENARIOS))
     ap.add_argument("--mapa", action="store_true", help="append the 4-direction static-map route hint to observations")
+    ap.add_argument("--sin-memoria", action="store_true", help="disable the visited-cells channel (ablation)")
     ap.add_argument("--timesteps", type=int, default=1_000_000, help="total environment timesteps")
     ap.add_argument("--seed", type=int, default=0, help="random seed")
     ap.add_argument("--n-envs", type=int, default=8, help="number of parallel vectorized environments")
@@ -74,9 +75,13 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def default_run_name(scenario: str, *, mapa: bool, dynamics: str, seed: int) -> str:
+def default_run_name(
+    scenario: str, *, mapa: bool, dynamics: str, seed: int, sin_memoria: bool = False
+) -> str:
     """Build the default checkpoint/log stem, isolating non-legacy dynamics from published models."""
     prefix = "ppo_mapa" if mapa else "ppo"
+    if sin_memoria:
+        prefix += "_sinmem"
     dyn_tag = "" if dynamics == LEGACY_DYNAMICS else f"_{dynamics}"
     return f"{prefix}_{scenario}{dyn_tag}_s{seed}"
 
@@ -84,8 +89,13 @@ def default_run_name(scenario: str, *, mapa: bool, dynamics: str, seed: int) -> 
 def train_ppo(args: argparse.Namespace) -> Path:
     """Train and save a single-drone PPO policy according to parsed CLI arguments."""
     set_global_seed(args.seed)
-    name = args.name or default_run_name(args.scenario, mapa=args.mapa, dynamics=args.dynamics, seed=args.seed)
-    sc = scenarios.get(args.scenario).with_(global_hint=args.mapa, dynamics=args.dynamics)
+    sin_memoria = getattr(args, "sin_memoria", False)
+    name = args.name or default_run_name(
+        args.scenario, mapa=args.mapa, dynamics=args.dynamics, seed=args.seed, sin_memoria=sin_memoria
+    )
+    sc = scenarios.get(args.scenario).with_(
+        global_hint=args.mapa, memory=not sin_memoria, dynamics=args.dynamics
+    )
     env = make_vec_env(DroneNavEnv, n_envs=args.n_envs, seed=args.seed, env_kwargs={"scenario": sc})
     model = PPO(
         "MlpPolicy",
