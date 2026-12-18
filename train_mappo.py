@@ -65,6 +65,8 @@ def default_run_name(
     comm: bool = False,
     sin_memoria: bool = False,
     paso: float | None = None,
+    colision: float | None = None,
+    ent: float | None = None,
     curriculum: bool = False,
     curriculum_base: bool = False,
 ) -> str:
@@ -77,11 +79,23 @@ def default_run_name(
     if sin_memoria:
         algo += "_sinmem"
     if paso is not None:
-        # -0.3 preserves historical "_tiempo"; other values encode the step penalty (-0.5 -> _tiempo05, -1.0 -> _tiempo10)
-        algo += "_tiempo" if abs(paso + 0.3) < 1e-9 else f"_tiempo{int(round(-paso * 10)):02d}"
-    sc_name = "curriculum" if (curriculum or curriculum_base) else scenario
-    if curriculum_base:
-        sc_name += "_base"
+        # -0.3 preserves historical "_tiempo"; tenths use _tiempoXX (-0.5 -> _tiempo05, -1.0 -> _tiempo10)
+        if abs(paso + 0.3) < 1e-9:
+            algo += "_tiempo"
+        elif abs(paso * 10 - round(paso * 10)) < 1e-9:
+            algo += f"_tiempo{int(round(-paso * 10)):02d}"
+        else:
+            algo += f"_tiempo{abs(paso):g}"
+    if colision is not None:
+        algo += f"_col{abs(colision):g}"
+    if ent is not None:
+        algo += f"_ent{ent:g}"
+    if curriculum or curriculum_base:
+        sc_name = "curriculum" if scenario == "colaborativo" else f"curriculum_{scenario}"
+        if curriculum_base:
+            sc_name += "_base"
+    else:
+        sc_name = scenario
     dyn_tag = "" if dynamics == LEGACY_DYNAMICS else f"_{dynamics}"
     return f"{algo}_{sc_name}{dyn_tag}_s{seed}"
 
@@ -106,6 +120,8 @@ def train_mappo(args: argparse.Namespace) -> Path:
         comm=comm,
         sin_memoria=sin_memoria,
         paso=paso,
+        colision=colision,
+        ent=ent,
         curriculum=curriculum,
         curriculum_base=curriculum_base,
     )

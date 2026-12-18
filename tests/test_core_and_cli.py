@@ -136,6 +136,20 @@ def test_cli_parsers_accept_new_flags():
         )
         == "mappo_mapa_tiempo10_colaborativo_s1"
     )
+    assert (
+        train_mappo.default_run_name(
+            "show_luces",
+            critic="central",
+            mapa=True,
+            dynamics=LEGACY_DYNAMICS,
+            seed=0,
+            paso=-0.25,
+            colision=-8.0,
+            ent=0.02,
+            curriculum=True,
+        )
+        == "mappo_mapa_tiempo0.25_col8_ent0.02_curriculum_show_luces_s0"
+    )
 
     e_args = evaluate.build_parser().parse_args(["--episodes", "5", "--seed", "42", "--no-plots", "--allow-partial"])
     assert e_args.episodes == 5 and e_args.seed == 42 and e_args.no_plots
