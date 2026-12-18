@@ -12,7 +12,7 @@ import torch
 from evaluate import add_run_options, create_run, validate_matrix, write_manifest
 from swarm import scenarios
 from swarm.core import SYMMETRIC_DYNAMICS
-from swarm.episode import EVAL_SEED, run_episode
+from swarm.episode import run_episode
 from swarm.policies import MULTI_MODEL, SINGLE_MODEL, load_policy, policy_matrix
 
 
@@ -38,7 +38,8 @@ def main():
     torch.set_num_threads(args.threads)
     configs = {name: scenarios.get(name).with_(dynamics=args.dynamics) for name in args.scenarios}
     matrix = {name: policy_matrix(name) for name in configs}
-    seeds = range(EVAL_SEED, EVAL_SEED + args.episodes)
+    warmup_seed = args.seed - 1
+    seeds = range(args.seed, args.seed + args.episodes)
     try:
         missing = validate_matrix(matrix, args.allow_partial)
         out, manifest = create_run(args.out_dir, "benchmark", configs, matrix, missing, seeds, bool(missing))
@@ -47,7 +48,7 @@ def main():
     manifest["benchmark"] = {"hardware_cpu": cpu_name(), "logical_cpus": os.cpu_count(),
                              "torch_threads": torch.get_num_threads(),
                              "omp_num_threads": os.getenv("OMP_NUM_THREADS"),
-                             "mkl_num_threads": os.getenv("MKL_NUM_THREADS"), "warmup_seed": EVAL_SEED - 1}
+                             "mkl_num_threads": os.getenv("MKL_NUM_THREADS"), "warmup_seed": warmup_seed}
     write_manifest(out, manifest)
     omitted = {(r["escenario"], r["metodo"]) for r in missing}
     rows = []
@@ -56,7 +57,7 @@ def main():
             if (name, method) in omitted:
                 continue
             policy = load_policy(method, ck)
-            run_episode(policy, cfg, EVAL_SEED - 1)
+            run_episode(policy, cfg, warmup_seed)
             timings = defaultdict(list)
 
             def _record_timing(stage: str, ns: int, bucket: dict[str, list[int]] = timings) -> None:
