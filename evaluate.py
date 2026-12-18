@@ -207,8 +207,10 @@ def plot(summary, out_dir):
                ("tiempo_mision", "Tiempo de misión (pasos)", 1)]
     for group_name, scs in (("un_dron", scenarios.SINGLE_TRAIN + ["ruido_gps", "ruido_kalman"] + scenarios.SINGLE_UNSEEN),
                             ("enjambre", scenarios.MULTI_TRAIN + scenarios.MULTI_UNSEEN)):
+        fig_path = Path(out_dir) / f"comparacion_{group_name}.png"
         sub = summary[summary.escenario.isin(scs) & (summary.metodo != "aleatorio")]
         if sub.empty:
+            fig_path.unlink(missing_ok=True)
             continue
         methods = [m for m in ["ppo", "mappo", "ppo_mapa", "mappo_mapa", "ippo", "astar", "astar_fijo"] if m in set(sub.metodo)]
         fig, axes = plt.subplots(len(metrics), 1, figsize=(10, 9), sharex=True)
