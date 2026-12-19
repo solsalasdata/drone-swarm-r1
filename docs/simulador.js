@@ -49,6 +49,8 @@
     colaborativo: { size: 12, n_agents: 4, n_static: 14, n_dynamic: 6, max_steps: 60, min_goal_frac: 0.5, sharing: 0.5 },
     show_luces: { size: 12, n_agents: 6, n_static: 8, n_dynamic: 4, max_steps: 60, formation: "v", min_goal_frac: 0.3, start_zone: "base", sharing: 0.5 },
     no_visto_enjambre: { size: 12, n_agents: 4, n_static: 18, n_dynamic: 8, move_prob: 0.9, max_steps: 70, formation: "cuadrado", min_goal_frac: 0.3, sharing: 0.5 },
+    escala_8: { size: 16, n_agents: 8, n_static: 24, n_dynamic: 10, max_steps: 90, min_goal_frac: 0.5, sharing: 0.5 },
+    escala_16: { size: 20, n_agents: 16, n_static: 38, n_dynamic: 16, max_steps: 110, min_goal_frac: 0.35, sharing: 0.5 },
   };
   const DEFAULTS = {
     size: 10, n_agents: 1, n_static: 8, n_dynamic: 0, move_prob: 0.7, turn_prob: 0.2, max_steps: 60,
@@ -316,15 +318,28 @@
       return rewards;
     }
     // ---- observación (local_window + route_hint + observe)
-    localWindow(i) {
-      const r = this.cfg.view_radius, w = 2 * r + 1, s = this.size, out = new Float32Array(N_CHANNELS * w * w);
+    // Comunicación: celda a la que el dron j planea moverse según su propia pista de mapa
+    intentCell(j) {
+      if (this.reached[j]) return null;
+      const h = this.routeHint(j), s = this.size;
+      const c = this.est[j].map(v => Math.min(s - 1, Math.max(0, Math.round(v))));
+      let k = 0; for (let q = 1; q < 4; q++) if (h[q] < h[k]) k = q;
+      if (h[k] >= 0) return c;
+      const nx = c[0] + ACTIONS[k + 1][0], ny = c[1] + ACTIONS[k + 1][1];
+      return nx >= 0 && nx < s && ny >= 0 && ny < s ? [nx, ny] : c;
+    }
+    localWindow(i, comm) {
+      const nch = N_CHANNELS + (comm ? 1 : 0);
+      const r = this.cfg.view_radius, w = 2 * r + 1, s = this.size, out = new Float32Array(nch * w * w);
       const dynNow = this.dynMask(false), dynPrev = this.dynMask(true), others = new Uint8Array(s * s);
       for (let j = 0; j < this.n; j++) if (j !== i) others[this.idx(this.pos[j][0], this.pos[j][1])] = 1;
+      const intents = new Uint8Array(s * s);
+      if (comm) for (let j = 0; j < this.n; j++) if (j !== i) { const c = this.intentCell(j); if (c) intents[this.idx(c[0], c[1])] = 1; }
       const [x0, y0] = this.pos[i];
       for (let dx = 0; dx < w; dx++) for (let dy = 0; dy < w; dy++) {
         const x = x0 - r + dx, y = y0 - r + dy, inside = x >= 0 && x < s && y >= 0 && y < s, k = this.idx(x, y);
-        const vals = inside ? [this.static[k], dynNow[k], dynPrev[k], others[k], Math.min(this.visits[i][k], VISIT_CAP) / VISIT_CAP] : [1, 0, 0, 0, 0];
-        for (let ch = 0; ch < N_CHANNELS; ch++) out[ch * w * w + dx * w + dy] = vals[ch];
+        const vals = inside ? [this.static[k], dynNow[k], dynPrev[k], others[k], Math.min(this.visits[i][k], VISIT_CAP) / VISIT_CAP, intents[k]] : [1, 0, 0, 0, 0, 0];
+        for (let ch = 0; ch < nch; ch++) out[ch * w * w + dx * w + dy] = vals[ch];
       }
       const flip = this.cfg.lidar_flip;
       if (flip > 0) {
@@ -349,8 +364,8 @@
       nbs.forEach((d, k) => { out[k] = isFinite(d) ? Math.max(-1, Math.min(1, d - d0)) : 1; });
       return out;
     }
-    observe(i, hint) {
-      const w = this.localWindow(i), extra = hint ? N_HINT : 0, o = new Float32Array(3 + w.length + extra);
+    observe(i, hint, comm) {
+      const w = this.localWindow(i, comm), extra = hint ? N_HINT : 0, o = new Float32Array(3 + w.length + extra);
       o[0] = (this.goals[i][0] - this.est[i][0]) / OBS_SCALE; o[1] = (this.goals[i][1] - this.est[i][1]) / OBS_SCALE; o[2] = this.reached[i] ? 1 : 0;
       o.set(w, 3);
       if (hint) o.set(this.routeHint(i), 3 + w.length);
@@ -445,7 +460,7 @@
   }
   class NeuralPolicy {
     constructor(spec, seed, stochastic) {
-      this.spec = spec; this.hint = spec.hint; this.stochastic = stochastic !== false;
+      this.spec = spec; this.hint = spec.hint; this.comm = !!spec.comm; this.stochastic = stochastic !== false;
       this.layers = spec.layers.map(l => ({ w: decode(l.w), b: decode(l.b), rows: l.rows, cols: l.cols }));
       this.rng = mulberry32(seed + 777);
     }
@@ -461,7 +476,7 @@
     }
     act(w, i) {
       if (w.reached[i]) return 0;
-      const z = this.logits(w.observe(i, this.hint));
+      const z = this.logits(w.observe(i, this.hint, this.comm));
       if (!this.stochastic) return z.indexOf(Math.max(...z));
       const m = Math.max(...z), p = Array.from(z, v => Math.exp(v - m)), tot = p.reduce((a, b) => a + b, 0);
       let u = this.rng() * tot; for (let a = 0; a < p.length; a++) { u -= p[a]; if (u <= 0) return a; }

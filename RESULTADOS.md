@@ -138,7 +138,7 @@ Con la variante con mapa (mismos 100 episodios):
 
 Contra el plan fijo, PPO sin mapa empeoró en la grilla grande (7,51 frente a 5,50) y en estático 0 frente a 0 no permite calcular una reducción porcentual. Ejemplos que sí respaldan el umbral del 30% tras Holm: PPO con mapa contra el plan fijo en dinámico (p ajustado ≈ 0,000094; IC 95% de la diferencia absoluta: [−5,72; −2,58]) y contra A* reactivo con GPS ruidoso (p ajustado < 0,001). La ausencia de diferencia significativa no establece equivalencia.
 
-### H2: el DRL reduce el tiempo de misión → **no hay una reducción general**
+### H2: el DRL reduce el tiempo de misión → **no hay una reducción general** (actualizado en la sección 7.3: con recompensa por tiempo, el enjambre empata con A\* reactivo)
 
 Sin mapa, A\* reactivo es más rápido en casi todos los escenarios (dinámico 10,6 vs 16,0 pasos; colaborativo 17,2 vs 40,8) y PPO solo le gana a A\* con plan fijo con GPS ruidoso (22,0 vs 26,3, −16%, p = 0,012).
 
@@ -168,7 +168,7 @@ Con el mismo ruido de GPS en ambos casos (misma secuencia aleatoria):
 
 Los PPO históricos con GPS crudo y Kalman son checkpoints entrenados por separado. La nueva matriz cruza cada checkpoint con ambos sensores; permite comparar el cambio de sensor manteniendo el modelo fijo.
 
-### H4: más de 80% de éxito en escenarios no vistos → **4 de 5 estimaciones con mapa superan 80%; el resultado del enjambre no es concluyente**
+### H4: más de 80% de éxito en escenarios no vistos → **4 de 5 estimaciones con mapa superan 80%; el resultado del enjambre no es concluyente** (actualizado en la sección 7.4: con recompensa por tiempo, 5 de 5 superan 80%)
 
 | Escenario no visto | Modelo (entrenado en) | Sin mapa | Con mapa | Con mapa, media en 3 semillas | ¿> 80% con mapa? |
 |---|---|---|---|---|---|
@@ -240,8 +240,199 @@ La variante con mapa también es más estable entre semillas (desvíos de éxito
 
 ## 6. Limitaciones
 
-- Grilla 2D discreta en vez de simulación 3D (AirSim queda como trabajo futuro).
+- Grilla 2D discreta para el entrenamiento. La segunda etapa agrega una validación en física 3D (PyBullet, punto masa con empuje limitado y viento), no un simulador de vuelo completo como AirSim.
 - Sin la pista del mapa, la política solo ve una ventana local de 7×7 y falla en laberintos y muros largos. La variante con mapa supone que el mapa estático se conoce de antemano (como en un show de luces o un depósito), lo que no vale para exploración de zonas desconocidas.
-- En el enjambre, DRL sigue siendo más lento y con menos éxito que A\* reactivo con estado global privilegiado, que conoce la posición de todos los drones en cada paso, pero no planifica rutas conjuntas.
-- Presupuestos de entrenamiento chicos (≤ 1M de pasos) por correr en CPU; con más entrenamiento, el enjambre probablemente mejore.
+- En el enjambre, el DRL con recompensa por tiempo empata con A\* reactivo con estado global privilegiado en colaborativo y con 8 drones, pero no lo supera, y sigue siendo más lento en el show y en el enjambre no visto (ver sección 7).
+- Presupuestos de entrenamiento chicos (≤ 3M de pasos) por correr en CPU.
 - No se modela energía de batería; el largo de la ruta (`largo_ruta` en los CSV) sirve como aproximación.
+
+---
+
+## 7. Segunda etapa: mejoras del enjambre
+
+Esta etapa ataca los dos puntos que quedaron abiertos (H2 en el enjambre y el show de luces en H4), escala el enjambre, valida las políticas en una capa física 3D y mide qué aporta cada componente. Mismo protocolo: 100 episodios pareados (semillas 10000 a 10099), t pareada y McNemar exacta, α = 0,05; las variantes nuevas se confirman con 3 semillas de entrenamiento.
+
+```bash
+python evaluate_mejoras.py --jobs 4   # results/mejoras/
+python evaluate_3d.py --jobs 4        # results/fisica3d/
+python ablacion.py --jobs 4           # results/ablacion/
+python figuras_mejoras.py             # results/figures/
+python videos.py                      # results/videos/
+```
+
+### 7.1 Diagnóstico: por qué el enjambre era lento
+
+Con MAPPO + mapa, cada dron tardaba en promedio 2,2 veces el camino mínimo (A\* reactivo: 1,3) y elegía "quedarse quieto" en el 21% de sus decisiones (A\*: 0%). No era falta de entrenamiento (la duración se estancaba en ~35 pasos desde los 100.000 pasos) sino la recompensa: con −0,1 por paso y −5 por choque, esperar era casi gratis y arriesgarse cerca de obstáculos móviles, caro. La política aprendió a ser prudente.
+
+### 7.2 Variantes probadas (`train_mappo.py`)
+
+- **Recompensa por tiempo** (`--paso`): costo por paso de −0,3, −0,5 o −1,0 en lugar de −0,1.
+- **Comunicación** (`--comm`): cada dron difunde la celda a la que planea moverse (la que indica su pista de mapa) y sus vecinos la ven como un sexto canal de la ventana local.
+- **Currículum** (`--curriculum`): escenarios variados en cada episodio, de 2 a 6 drones (la cantidad máxima crece durante el primer 60% del entrenamiento), con obstáculos, velocidad, metas al azar o en línea y distancia sorteados. Nunca usa formaciones en V ni en cuadrado, para que el show y el enjambre no visto sigan siendo no vistos.
+- **Más entrenamiento**: comunicación + tiempo con 3.000.000 de pasos en vez de 800.000.
+
+Todas parten de MAPPO + mapa y se entrenan en 'colaborativo' (4 drones), salvo el currículum.
+
+| Escenario | Método | Éxito | Colisiones | Tiempo de misión |
+|---|---|---|---|---|
+| colaborativo | MAPPO + mapa (etapa 1) | 95% | 0,51 ± 0,24 | 36,0 ± 2,2 |
+| colaborativo | + tiempo (−0,3) | 99% | 0,67 ± 0,22 | 25,0 ± 1,9 |
+| colaborativo | + tiempo (−0,5) | 98% | 0,87 ± 0,33 | 20,8 ± 1,8 |
+| colaborativo | **+ tiempo (−1,0)** | **99%** | **0,74 ± 0,24** | **17,0 ± 1,3** |
+| colaborativo | + comunicación | 87% | 0,53 ± 0,20 | 38,6 ± 2,4 |
+| colaborativo | + comunicación + tiempo (−0,3) | 96% | 0,54 ± 0,20 | 25,0 ± 2,1 |
+| colaborativo | + com. + tiempo, 3M pasos | 94% | 0,37 ± 0,14 | 26,1 ± 2,1 |
+| colaborativo | + currículum | 90% | 0,89 ± 0,30 | 39,3 ± 2,2 |
+| colaborativo | + tiempo (−0,3) + currículum | 98% | 0,58 ± 0,30 | 25,6 ± 1,7 |
+| colaborativo | A\* reactivo | 97% | 1,45 ± 0,90 | 17,2 ± 1,8 |
+| colaborativo | A\* plan fijo | 62% | 47,71 ± 11,95 | 32,6 ± 4,3 |
+| show_luces (no visto) | MAPPO + mapa (etapa 1) | 79% | 1,41 ± 0,64 | 41,6 ± 2,6 |
+| show_luces | + tiempo (−0,3) | 89% | 1,00 ± 0,25 | 33,8 ± 2,4 |
+| show_luces | + tiempo (−0,5) | 90% | 1,84 ± 0,68 | 30,1 ± 2,5 |
+| show_luces | + tiempo (−1,0) | 84% | 4,89 ± 1,73 | 28,7 ± 3,1 |
+| show_luces | + comunicación + tiempo (−0,3) | 80% | 1,64 ± 0,60 | 36,1 ± 2,7 |
+| show_luces | + com. + tiempo, 3M pasos | 92% | 1,32 ± 0,75 | 38,0 ± 2,0 |
+| show_luces | + currículum | 54% | 1,03 ± 0,23 | 53,4 ± 1,6 |
+| show_luces | + tiempo (−0,3) + currículum | 90% | 1,13 ± 0,22 | 44,4 ± 1,9 |
+| show_luces | A\* reactivo | 99% | 2,19 ± 0,36 | 19,2 ± 1,1 |
+| show_luces | A\* plan fijo | 46% | 48,31 ± 9,54 | 40,3 ± 4,3 |
+| no_visto_enjambre | MAPPO + mapa (etapa 1) | 83% | 1,27 ± 0,40 | 41,0 ± 3,5 |
+| no_visto_enjambre | + tiempo (−0,3) | 83% | 1,29 ± 0,55 | 33,7 ± 3,8 |
+| no_visto_enjambre | + tiempo (−1,0) | 93% | 2,47 ± 1,13 | 22,4 ± 3,0 |
+| no_visto_enjambre | + comunicación + tiempo (−0,3) | 90% | 1,19 ± 0,58 | 32,5 ± 3,5 |
+| no_visto_enjambre | + com. + tiempo, 3M pasos | 89% | 0,87 ± 0,34 | 30,8 ± 3,2 |
+| no_visto_enjambre | + currículum | 73% | 1,89 ± 0,62 | 51,7 ± 3,2 |
+| no_visto_enjambre | A\* reactivo | 99% | 2,04 ± 1,28 | 17,0 ± 1,9 |
+| no_visto_enjambre | A\* plan fijo | 28% | 63,12 ± 9,08 | 54,2 ± 5,0 |
+
+Tabla completa (incluidas las variantes −0,5 en los escenarios que faltan) en `results/mejoras/resumen.csv`; pruebas en `results/mejoras/pruebas.csv`.
+
+![Mejoras del enjambre](results/figures/mejoras_enjambre.png)
+
+### 7.3 H2 en el enjambre → **ahora empata con A\* reactivo en el escenario de entrenamiento y con 8 drones, pero no lo supera**
+
+La recompensa por tiempo es la palanca principal: el tiempo baja de 36,0 a 25,0 (−0,3), 20,8 (−0,5) y 17,0 pasos (−1,0), todas con p < 0,001 frente a MAPPO + mapa. Con −1,0:
+
+| Escenario | MAPPO + mapa + tiempo (−1,0) | A\* reactivo | p | A\* plan fijo | Cambio | p |
+|---|---|---|---|---|---|---|
+| colaborativo | 17,0 | 17,2 | 0,83 (n.s.) | 32,6 | −48% | < 0,001 |
+| escala_8 (no visto) | 28,8 | 28,2 | 0,72 (n.s.) | 80,1 | −64% | < 0,001 |
+| escala_16 (no visto) | 39,9 | 35,7 | 0,056 (n.s.) | 108,6 | −63% | < 0,001 |
+| no_visto_enjambre | 22,4 | 17,0 | < 0,001 (A\* más rápido) | 54,2 | −59% | < 0,001 |
+| show_luces (no visto) | 28,7 | 19,2 | < 0,001 (A\* más rápido) | 40,3 | −29% | < 0,001 |
+
+Tres semillas de entrenamiento con −1,0 en 'colaborativo': 17,0, 17,3 y 17,2 pasos (media 17,2 ± 0,2), con 97% a 99% de éxito. La brecha con A\* reactivo pasó de 2,1 veces a cero en 'colaborativo', sin perder la ventaja en colisiones (0,74 contra 1,45, −49%, p = 0,14, no significativo). Frente a A\* con plan fijo, el enjambre DRL ahora es más rápido en los cinco escenarios (−29% a −64%).
+
+Lo que no se logró: ser **más rápido** que A\* reactivo. Es una cota difícil, porque A\* reactivo conoce en cada paso la posición exacta de todos los drones y obstáculos y sigue caminos mínimos. Además hay un compromiso: con −1,0 el show de luces tiene más choques que A\* reactivo (4,89 contra 2,19, p = 0,003). La variante −0,3 es la más equilibrada en seguridad (−54% de colisiones frente a A\* reactivo en el show, p < 0,001) y −1,0 la más rápida.
+
+**Comunicación.** Sola empeora (colaborativo 95% → 87%, show 70%). Con recompensa por tiempo, en la ablación con 3 semillas no aporta: éxito 97% contra 99% en colaborativo (n.s.), 86% contra 91% en el show (McNemar p = 0,049, a favor de no comunicar) y 89% contra 86% en el enjambre no visto (n.s.). Un mensaje con la próxima celda planeada no agrega información útil cuando los drones ya ven a sus vecinos en la ventana local.
+
+**Más entrenamiento.** Con 3M pasos (comunicación + tiempo −0,3) el tiempo no baja (26,1 contra 25,0 pasos), pero las colisiones sí: es la variante más segura al escalar (ver 7.5).
+
+### 7.4 H4: show de luces por encima del 80% → **se cumple; H4 queda en 5 de 5**
+
+| Modelo (entrenado en 'colaborativo') | show_luces (semillas 0 / 1 / 2) | no_visto_enjambre (semillas 0 / 1 / 2) |
+|---|---|---|
+| MAPPO + mapa (etapa 1) | 79% / 81% / 79% (media 79,7%) | 83% / 78% / 81% (media 80,7%) |
+| + tiempo (−0,3) | **89% / 91% / 94% (media 91,3%)** | **83% / 84% / 90% (media 85,7%)** |
+| + tiempo (−1,0) | 84% / 95% / 96% (media 91,7%) | 93% / 92% / 88% (media 91,0%) |
+
+El aumento del show (79% → 89%, semilla 0) es significativo en las tres semillas juntas (300 pares, McNemar p < 0,001). Los fallos del show eran sobre todo por llegar al límite de 60 pasos: al apurar la misión, los drones llegan antes.
+
+**Currículum.** Por sí solo no ayudó: el show bajó a 54% y el enjambre no visto a 73%. Entrenar con 2 a 6 drones y escenarios variados diluye la presión por terminar rápido en el escenario de 4 drones. Combinado con la recompensa por tiempo llega a 90% en el show, igual que sin currículum, pero con misiones más largas (44,4 contra 33,8 pasos). Con este presupuesto, el currículum no aporta frente a la recompensa por tiempo.
+
+Con esto, los cinco escenarios no vistos superan el 80%: rápido 100%, grande 100%, muros 100% (PPO + mapa), enjambre no visto 83–93% y show 84–94% (MAPPO + mapa + tiempo).
+
+### 7.5 Escalado a 8 y 16 drones (sin reentrenar)
+
+Los modelos entrenados con 4 drones se aplican tal cual a 8 drones en una grilla de 16×16 (`escala_8`) y a 16 drones en una de 20×20 (`escala_16`).
+
+| Drones | Método | Éxito | Colisiones | Tiempo |
+|---|---|---|---|---|
+| 8 | MAPPO + mapa (etapa 1) | 95% | 2,29 | 52,7 |
+| 8 | + tiempo (−1,0) | 96% | 5,20 | 28,8 |
+| 8 | + com. + tiempo, 3M pasos | 97% | 1,29 | 40,8 |
+| 8 | A\* reactivo | 96% | 5,64 | 28,2 |
+| 8 | A\* plan fijo | 15% | 228,6 | 80,1 |
+| 16 | MAPPO + mapa (etapa 1) | 86% | 6,88 | 73,5 |
+| 16 | + tiempo (−1,0) | 97% | 11,15 | 39,9 |
+| 16 | + com. + tiempo, 3M pasos | 97% | 4,46 | 55,8 |
+| 16 | A\* reactivo | 97% | 10,64 | 35,7 |
+| 16 | A\* plan fijo | 2% | 749,0 | 108,6 |
+
+- El éxito se mantiene entre 92% y 97% con 16 drones; el plan fijo colapsa (2%).
+- Las colisiones crecen con la densidad para todos los métodos. El modelo con 3M pasos tiene 58% menos colisiones que A\* reactivo con 16 drones (4,46 contra 10,64, p < 0,001) y 77% menos con 8 (p < 0,001), con el mismo éxito, pero tarda más (+45% a +56%).
+- La variante −1,0 iguala a A\* reactivo en éxito, colisiones y tiempo con 8 drones (diferencias no significativas).
+
+![Escalado](results/figures/escalado_enjambre.png)
+
+### 7.6 Validación en física 3D (PyBullet)
+
+`swarm/fisica3d.py` vuela los mismos episodios en 3D: celdas de 2 m, columnas de 5 a 10 m de alto, obstáculos móviles esféricos que se desplazan de forma continua, drones como cuerpos rígidos de 1 kg que despegan del suelo y vuelan a 3 m con un controlador PD (aceleración máxima 6 m/s², velocidad máxima 3 m/s, arrastre), ráfagas de viento de Ornstein-Uhlenbeck (σ = 0, 1,5 y 3 m/s² de aceleración equivalente) y colisiones medidas con contactos físicos. Las políticas deciden cada 1,2 s sobre la grilla, como planificador de alto nivel. Es un modelo de punto masa con empuje limitado, no un cuadricóptero con hélices.
+
+| Escenario, viento | Método | Éxito | Colisiones físicas | Tiempo (s) |
+|---|---|---|---|---|
+| dinamico, 0 | PPO + mapa | 100% | 0,29 | 14,3 |
+| dinamico, 0 | A\* reactivo | 100% | 0,35 | 12,7 |
+| dinamico, 3,0 | PPO + mapa | 100% | 1,26 | 18,7 |
+| dinamico, 3,0 | A\* reactivo | 100% | 1,13 | 17,0 |
+| colaborativo, 0 | MAPPO + mapa + tiempo (−1,0) | 99% | 0,67 | 19,9 |
+| colaborativo, 0 | A\* reactivo | 99% | 1,13 | 20,2 |
+| colaborativo, 0 | A\* plan fijo | 97% | 2,77 | 21,7 |
+| colaborativo, 1,5 | MAPPO + mapa + tiempo (−1,0) | 99% | 0,68 | 20,1 |
+| colaborativo, 1,5 | A\* reactivo | 100% | 1,17 | 19,5 |
+| colaborativo, 3,0 | MAPPO + mapa + tiempo (−1,0) | 96% | 5,43 | 30,7 |
+| colaborativo, 3,0 | A\* reactivo | 100% | 4,29 | 25,4 |
+| show_luces, 0 | MAPPO + mapa + tiempo (−0,3) | 93% | 1,07 | 39,8 |
+| show_luces, 0 | MAPPO + mapa + tiempo (−1,0) | 100% | 1,96 | 25,2 |
+| show_luces, 0 | A\* reactivo | 99% | 2,40 | 22,0 |
+| show_luces, 0 | A\* plan fijo | 100% | 3,70 | 20,7 |
+
+Los obstáculos móviles se mueven sin mirar las órdenes de vuelo de los drones; los choques con ellos los resuelve PyBullet (versión corregida tras la revisión del PR 2, que sube las colisiones con obstáculos móviles de todos los métodos). Tabla completa en `results/fisica3d/resumen.csv` y pruebas en `results/fisica3d/pruebas.csv`.
+
+- **Lo aprendido en la grilla sobrevive a la inercia y al viento moderado.** Sin viento y con σ = 1,5, el enjambre DRL con −1,0 empata con A\* reactivo en tiempo (19,9 contra 20,2 s, p = 0,78) y en éxito, con 41% menos colisiones (0,67 contra 1,13, p = 0,005). Con −0,3 tiene 55% menos colisiones que A\* reactivo en el show (1,07 contra 2,40, p < 0,001).
+- **Con viento fuerte (σ = 3) el DRL se degrada más que A\*:** más colisiones (5,43 contra 4,29 en colaborativo, p = 0,011) y algo menos de éxito (96% contra 100%). El modelo de la etapa 1, prudente y lento, es el que más sufre (68% de éxito), porque pasa más tiempo expuesto al viento.
+- **En física, el plan fijo funciona mucho mejor que en la grilla** (97% a 100% de éxito, 1 a 4 colisiones por episodio en vez de 48 a 63). En la grilla, un dron con plan fijo bloqueado por otro "choca" en cada paso que insiste; en física, los drones se empujan y siguen. Las colisiones del plan fijo en la grilla exageran su desventaja: en física, el DRL igual tiene entre 42% y 80% menos colisiones que el plan fijo sin viento o con viento moderado (32% para PPO sin mapa con σ = 1,5, n.s.), pero no es más rápido (salvo −1,0 en colaborativo, −8%, n.s.).
+- Energía (integral de la fuerza de control): sin viento fuerte, con −1,0 es similar a A\* reactivo (−2% a +18%); el modelo de la etapa 1 gasta el doble porque flota más tiempo.
+
+![Física 3D](results/figures/fisica3d.png)
+
+### 7.7 Ablación con 3 semillas
+
+Cada componente se compara con el mismo modelo entrenado sin él (semillas 0, 1, 2; 300 pares). Éxito medio (completo → sin el componente):
+
+| Componente | Escenario | Con | Sin | McNemar p | Otros efectos |
+|---|---|---|---|---|---|
+| Pista del mapa (1 dron) | no_visto_muros | 100% | 68,3% | < 0,001 | tiempo 16,0 vs 47,6 pasos |
+| Pista del mapa (1 dron) | no_visto_grande | 100% | 87,3% | < 0,001 | colisiones 0,42 vs 6,90 |
+| Pista del mapa (enjambre) | colaborativo | 94,7% | 82,0% | < 0,001 | |
+| Pista del mapa (enjambre) | show_luces | 79,7% | 53,7% | < 0,001 | |
+| Pista del mapa (enjambre) | no_visto_enjambre | 80,7% | 70,3% | 0,001 | |
+| Crítico centralizado (vs IPPO) | colaborativo | 94,7% | 95,3% | 0,85 | sin diferencia |
+| Crítico centralizado | show_luces | 79,7% | 71,3% | 0,021 | ayuda a transferir |
+| Crítico centralizado | no_visto_enjambre | 80,7% | 77,3% | 0,30 | |
+| Memoria de visitas (1 dron, con mapa) | los 4 escenarios | 99–100% | 99–100% | ≥ 0,63 | no aporta con mapa |
+| Memoria de visitas (enjambre) | colaborativo | 94,7% | 88,0% | 0,001 | |
+| Memoria de visitas (enjambre) | show_luces | 79,7% | 47,3% | < 0,001 | |
+| Memoria de visitas (enjambre) | no_visto_enjambre | 80,7% | 65,3% | < 0,001 | |
+| Filtro de Kalman (PPO + mapa) | GPS ruidoso | 99,7% | 97,7% | 0,070 | colisiones 0,53 vs 0,87 (p < 0,001), tiempo 14,7 vs 18,8 (p < 0,001) |
+| Recompensa por tiempo (−0,3) | colaborativo / show / no visto | 98,7 / 91,3 / 85,7% | 94,7 / 79,7 / 80,7% | 0,008 / < 0,001 / 0,08 | tiempo −22% a −27% |
+| Recompensa por tiempo (−1,0) | colaborativo / show / no visto | 98,0 / 91,7 / 91,0% | 94,7 / 79,7 / 80,7% | 0,041 / < 0,001 / < 0,001 | tiempo −41% a −50%; más colisiones en show y no visto |
+| Comunicación (con tiempo −0,3) | colaborativo / show / no visto | 97,0 / 86,3 / 88,7% | 98,7 / 91,3 / 85,7% | 0,23 / 0,049 / 0,26 | no aporta |
+
+Lo que más aporta: la pista del mapa (sobre todo para generalizar), la memoria de celdas visitadas en el enjambre (en el show, sin memoria el éxito cae de 80% a 47%), la recompensa por tiempo y, con GPS ruidoso, el filtro de Kalman. El crítico centralizado solo ayuda a transferir al show (+8 puntos, p = 0,021) y la comunicación de intenciones no aporta. La memoria de visitas, que en la etapa 1 había mejorado la generalización de un dron sin mapa, ya no aporta con la pista del mapa (ese resultado se midió con una versión anterior del simulador).
+
+![Ablación](results/figures/ablacion.png)
+
+### 7.8 Videos
+
+`results/videos/` tiene cuatro clips en MP4 (para las slides) y GIF: el mismo episodio de 'colaborativo' con MAPPO + mapa + tiempo y con A\* reactivo lado a lado, el show de luces, 16 drones y un vuelo en la capa física 3D con viento.
+
+### 7.9 Estado de las hipótesis tras la segunda etapa
+
+| Hipótesis | Etapa 1 | Etapa 2 |
+|---|---|---|
+| H1 (colisiones −30%) | Se cumple vs plan fijo y vs A\* reactivo con ruido o en el show | Se mantiene; con 8 y 16 drones, −58% a −77% vs A\* reactivo (modelo de 3M pasos). En física 3D, −42% a −80% vs plan fijo sin viento fuerte y −41% vs A\* reactivo en colaborativo |
+| H2 (menor tiempo) | Parcial: solo un dron con mapa | Parcial, más amplia: el enjambre DRL es más rápido que el plan fijo en los 5 escenarios (−29% a −64%) y empata con A\* reactivo en colaborativo, 8 drones y física 3D; no lo supera |
+| H3 (Kalman) | Se cumple | Se confirma con 3 semillas para PPO + mapa |
+| H4 (> 80% no vistos) | 4 de 5 | **5 de 5** (show 89–94%, media 91% en 3 semillas) |

@@ -1,2 +1,2 @@
 # Desde la raíz del repositorio.
-.[eval,dev,viz]
+.[eval,dev,viz,physics]
