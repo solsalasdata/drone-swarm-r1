@@ -18,7 +18,7 @@
 html,body{margin:0;height:100%;background:#0b0f14;color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .panel{position:fixed;background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px}
-#top{left:16px;top:16px;max-width:min(560px,calc(100% - 32px));padding:14px 16px}
+#top{left:16px;top:16px;max-width:min(560px,calc(100% - 32px));padding:14px 16px;z-index:2}
 .viewer-nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line);font-size:13px}
 .viewer-nav a{color:var(--ink2);text-decoration:none;padding:4px 10px;border-radius:999px;border:1px solid transparent}
 .viewer-nav a:hover{color:var(--ink);background:rgba(255,255,255,.1);border-color:var(--line)}
@@ -63,7 +63,7 @@ button[aria-pressed=true]{background:var(--ink);color:#0b0f14;border-color:var(-
 #cap span{color:var(--ink2);font-size:17px;font-variant-numeric:tabular-nums}
 body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
 @media(max-width:900px){#side{top:auto;right:16px;width:auto;left:16px;padding:10px 14px}#desc,.legend,#res{display:none}.stats{grid-template-columns:repeat(4,1fr)}.stat b{font-size:20px}}
-@media(max-width:600px){#top p{display:none}#top{padding:10px 12px}button,select{padding:6px 10px;min-height:38px;font-size:13px}#bar{padding:8px}.tog button{min-height:34px}.stat small{font-size:12px}}
+@media(max-width:600px){#top p{display:none}#top{padding:8px 10px}#top h1{font-size:18px;margin-bottom:2px}.viewer-nav{flex-wrap:nowrap;overflow-x:auto;gap:4px;margin:0 0 6px;padding-bottom:6px;font-size:12px}.viewer-nav a{white-space:nowrap;padding:3px 8px}.seg{margin-top:6px}button,select{padding:5px 9px;min-height:34px;font-size:13px}#bar{padding:8px}.tog button{min-height:32px}.stat small{font-size:12px}}
 @media(prefers-reduced-motion:reduce){#flash{transition:none}}
 </style>
 </head>
