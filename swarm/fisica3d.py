@@ -82,7 +82,7 @@ class Physics3DSwarm:
         self.energy = np.zeros(n)  # integral de |fuerza de control| dt (N·s), aproximación del gasto
         self.wind = np.zeros((n, 2))
         self.targets = np.array([self._center(c) for c in self.sim.pos])
-        self.trace = []  # posiciones para gráficos o video
+        self.trace: list[tuple[float, np.ndarray, np.ndarray]] = []  # posiciones para gráficos o video
 
     # ------------------------------------------------------------------ mundo
     def _center(self, cell, z=None):

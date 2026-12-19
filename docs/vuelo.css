@@ -20,3 +20,8 @@ canvas[hidden] { display:none; }
 .telemetry header { display:flex; justify-content:space-between; align-items:baseline; gap:4px; }
 .telemetry small { color:var(--ink2); }
 .telemetry progress { display:block; width:100%; height:8px; accent-color:var(--drone); }
+.viewer-nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 16px; padding:8px 12px; border:1px solid var(--grid); border-radius:8px; background:var(--panel); font-size:13px; }
+.viewer-nav a { color:var(--ink); text-decoration:none; padding:4px 10px; border-radius:6px; border:1px solid transparent; }
+.viewer-nav a:hover { border-color:var(--grid); background:var(--bg); }
+.viewer-nav a[aria-current="page"] { background:#257de0; color:#fff; font-weight:600; }
+.viewer-nav .nav-repo { margin-left:auto; color:var(--ink2); }

@@ -57,7 +57,7 @@ class PositionSensor:
         self.cfg = cfg
         self.gps_rng = gps_rng
         self.odom_rng = odom_rng
-        self.kf = None
+        self.kf: KalmanFilter2D | None = None
         self.estimate = np.zeros(2)
 
     def _gps(self, true_pos: np.ndarray) -> np.ndarray:
@@ -82,6 +82,7 @@ class PositionSensor:
         elif self.cfg.mode == "gps":
             self.estimate = self._gps(true_pos)
         else:
+            assert self.kf is not None
             odom = displacement + self.odom_rng.normal(0.0, self.cfg.odom_sigma, size=2)
             self.kf.predict(odom)
             self.kf.update(self._gps(true_pos))

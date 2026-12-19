@@ -23,7 +23,7 @@ def _resolve(scenario: str | ScenarioConfig) -> ScenarioConfig:
 class DroneNavEnv(gym.Env):
     """Single-drone 2D navigation environment with static/dynamic obstacles and optional sensor noise."""
 
-    metadata: ClassVar[dict[str, list[str]]] = {"render_modes": ["ansi"]}
+    metadata = {"render_modes": ["ansi"]}
 
     def __init__(self, scenario: str | ScenarioConfig = "estatico", render_mode: str | None = None) -> None:
         super().__init__()

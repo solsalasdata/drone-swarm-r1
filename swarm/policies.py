@@ -79,7 +79,9 @@ class SB3Policy:
 
         self.model = PPO.load(str(path), device="cpu")
         self.deterministic = deterministic
-        self.obs_len = self.model.observation_space.shape[0]
+        obs_shape = self.model.observation_space.shape
+        assert obs_shape is not None
+        self.obs_len = obs_shape[0]
         self.memory = "_sinmem" not in Path(path).name  # ablation: checkpoint trained without visit memory
 
     def reset(self) -> None:

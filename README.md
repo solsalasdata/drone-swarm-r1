@@ -2,7 +2,7 @@
 
 Reproducible Deep Reinforcement Learning framework for autonomous single-drone and multi-agent drone swarm path planning, developed for the **B.S. in Data Science Thesis (UCASAL — Universidad Católica de Salta)**. It benchmarks **PPO**, **MAPPO (Centralized Training, Decentralized Execution)**, **IPPO**, and **map-assisted DRL (`+ map`)** against classical **Reactive A\*** and **Fixed-Plan A\*** across static, dynamic, sensor-noisy (GPS + LIDAR + Kalman filter), formation, and unseen generalization scenarios.
 
-**Resources:** [Full Thesis (PDF, ES)](./Drone_Swarm_DRL_Salas.pdf) | [Defense Slides (PDF, ES)](./Presentacion_Sol_Salas.pdf) | [Full Statistical Report (ES)](./RESULTADOS.md) | [Interactive Browser Simulator](./docs/simulador.html) | [Recorded Episode Viewer](./docs/index.html) | [3D Physics Viewer (City / Night Show / Forest)](./docs/entorno3d.html)
+**Resources:** [Full Thesis (PDF, ES)](./Drone_Swarm_DRL_Salas.pdf) | [Defense Slides (PDF, ES)](./Presentacion_Sol_Salas.pdf) | [Full Statistical Report (ES)](./RESULTADOS.md) | [Model Card](./MODEL_CARD.md) | [Live Demo (GitHub Pages)](https://solsalasdata.github.io/drone-swarm-r1/) | [Live Simulator](https://solsalasdata.github.io/drone-swarm-r1/simulador.html) | [Live 3D Physics Viewer](https://solsalasdata.github.io/drone-swarm-r1/entorno3d.html)
 
 ---
 
@@ -127,8 +127,9 @@ Policies trained on the 2D grid transfer directly to inertia and moderate wind (
 | Training CLIs | `train.py`, `train_mappo.py` | Single-drone PPO and multi-agent MAPPO/IPPO training with `--mapa`, `--comm`, `--sin-memoria`, `--paso`, `--colision`, `--ent`, `--curriculum`, `--dynamics`, `--models-dir`, `--log-dir` |
 | Evaluation & benchmarks | `evaluate.py`, `evaluate_seeds.py`, `evaluate_mejoras.py`, `evaluate_3d.py`, `ablacion.py`, `benchmark.py` | Paired evaluation (Holm-corrected paired *t* & exact McNemar), 3-seed variance & ablation, 8/16-drone scaling, PyBullet 3D physics evaluation, CPU p50/p95 latency |
 | Visualization & web export | `play.py`, `figuras_mejoras.py`, `videos.py`, `export_episodes.py`, `export_policies.py`, `export_3d.py`, `docs/` | Pygame viewer, Wilson-CI figures, MP4/GIF clips, Three.js 3D browser simulator, and realistic Three.js PyBullet 3D viewer (`docs/entorno3d.html`) |
-| Published artifacts | `models/`, `results/` | Pretrained `.zip`/`.pt` checkpoints, evaluation/ablation/3D-physics CSVs, training curves, Wilson-CI figures, and videos |
-| Tests & CI | `tests/`, `.github/workflows/tests.yml` | Unit, API, regression, Stage-2/3D-scene parity, CLI smoke, and Python/JS parity tests + Ruff linting |
+| Unified CLI | `swarm/cli.py` | `drone-swarm` console entrypoint (`info`, `benchmark`, `eval`, `train`, `export-web`) |
+| Published artifacts | `models/`, `results/`, `MODEL_CARD.md` | Pretrained `.zip`/`.pt` checkpoints, model card, evaluation/ablation/3D-physics CSVs, training curves, Wilson-CI figures, and videos |
+| Tests & CI | `tests/`, `.github/workflows/` | Unit, API, regression, Stage-2/3D-scene parity, CLI entrypoint, and Python/JS parity tests + Ruff, mypy, coverage & GitHub Pages deploy |
 
 ### Environment Formulation
 
@@ -155,16 +156,31 @@ python -m pip install -e '.[eval,dev,viz,physics]'
 
 > Install only the lightweight simulator core with `pip install -e .`, or pick extras individually: `[train]`, `[eval]`, `[physics]`, `[viz]`, `[dev]`.
 
-### 2. Run Tests & Lint
+### 2. Unified CLI (`drone-swarm`)
+
+Installing the package registers the `drone-swarm` console entrypoint (`swarm/cli.py`), which wraps the repository workflows without changing any root script flags:
+
+```bash
+drone-swarm --help
+drone-swarm info                                               # version, scenarios, checkpoints, backends
+drone-swarm eval --scenarios colaborativo --episodes 5 --allow-partial
+drone-swarm eval --suite 3d --jobs 4                           # PyBullet 3D suite
+drone-swarm benchmark --episodes 5 --threads 1                 # CPU p50/p95 latency
+drone-swarm train --algo mappo --scenario colaborativo --mapa --models-dir runs/models --log-dir runs/logs
+drone-swarm export-web --target all                            # regenerate docs/ viewer assets
+```
+
+### 3. Run Tests, Type Checking & Lint
 
 ```bash
 ruff check .
-pytest -q
+mypy swarm
+pytest -q --cov=swarm --cov-report=term-missing
 ```
 
 > Python-to-JavaScript parity tests (`tests/test_simulador_js.py`, `tests/test_web_viewer.py`) automatically run when Node.js is on `PATH` (CI pins Node `24.22.3`).
 
-### 3. Train Policies
+### 4. Train Policies
 
 Pretrained thesis checkpoints already live in `models/`. To train into an isolated directory without overwriting published checkpoints:
 
@@ -182,7 +198,7 @@ python train_mappo.py --scenario colaborativo --mapa --paso -1.0 --models-dir ru
 python train_mappo.py --scenario colaborativo --critic local --models-dir runs/models --log-dir runs/logs
 ```
 
-### 4. Evaluate & Benchmark
+### 5. Evaluate & Benchmark
 
 Evaluations write isolated, manifest-tracked runs to `runs/eval/<run-id>/` and never overwrite `results/`:
 
@@ -236,7 +252,12 @@ python play.py --scenario show_luces --mapa --snapshot 25 --out runs/show_luces.
 
 ### Interactive 3D Physics Viewer, Browser Simulator & Recorded Episodes
 
-Export fresh episodes, neural network weights, or PyBullet 3D flight scenes for the browser viewers and serve `docs/` over HTTP (required for WebGL 2 / Three.js):
+**Live demos (auto-deployed from `docs/` via GitHub Pages):**
+- **Recorded episode comparison:** https://solsalasdata.github.io/drone-swarm-r1/
+- **Interactive in-browser policy simulator:** https://solsalasdata.github.io/drone-swarm-r1/simulador.html
+- **Realistic Three.js PyBullet 3D Physics Viewer:** https://solsalasdata.github.io/drone-swarm-r1/entorno3d.html
+
+To export fresh episodes, neural network weights, or PyBullet 3D flight scenes and serve `docs/` locally over HTTP (required for WebGL 2 / Three.js):
 
 ```bash
 python export_episodes.py --episodes 5    # updates docs/episodios.js
@@ -262,6 +283,21 @@ The 3D viewer includes token-free local scenes (**Andean Metropolis**, **Salta H
 - Every `evaluate.py`, `evaluate_seeds.py`, and `benchmark.py` run writes a `manifest.json` capturing git commit, package versions, exact scenario configs, episode seeds, and SHA-256 checkpoint hashes.
 
 > Note: The thesis document proposes AirSim for full 3D physics; this repository pairs a fast, deterministic 2D grid simulator (for CPU-reproducible RL training and statistical tests) with a PyBullet 3D rigid-body validation layer (`swarm/fisica3d.py`) and an interactive Three.js 3D flight viewer (`docs/entorno3d.html`).
+
+## Citation
+
+If you use this codebase, pretrained checkpoints, or benchmark results, please use the GitHub **Cite this repository** button ([CITATION.cff](./CITATION.cff)) or cite:
+
+```bibtex
+@thesis{salas2026droneswarm,
+  author      = {Salas, Sol Brenda},
+  title       = {Planificaci{\'o}n de trayectorias para enjambres de drones aut{\'o}nomos mediante aprendizaje por refuerzo profundo},
+  type        = {B.S. Thesis (Licenciatura en Ciencia de Datos)},
+  institution = {Universidad Cat{\'o}lica de Salta (UCASAL)},
+  year        = {2026},
+  url         = {https://github.com/solsalasdata/drone-swarm-r1}
+}
+```
 
 ## License
 
