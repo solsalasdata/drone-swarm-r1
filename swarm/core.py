@@ -141,8 +141,8 @@ def formation_offsets(kind: str, n: int) -> np.ndarray:
             if len(pts) < n:
                 pts.append([k, k])
             k += 1
-        pts = np.array(pts)
-        return pts - pts.min(axis=0)
+        arr = np.array(pts)
+        return arr - arr.min(axis=0)
     raise ValueError(kind)
 
 
@@ -161,7 +161,8 @@ class GridSwarm:
         los sensores de posición. Así, con la misma semilla, el mundo evoluciona igual sin importar
         cuántas lecturas haga cada método (comparaciones pareadas justas)."""
         ss = np.random.SeedSequence(seed)
-        self.priority_seed = int(ss.entropy) & 0xFFFFFFFF
+        assert isinstance(ss.entropy, int)
+        self.priority_seed = ss.entropy & 0xFFFFFFFF
         self.episode = 0
         layout, dyn, lidar, sensors = ss.spawn(4)
         self.rng = np.random.default_rng(layout)

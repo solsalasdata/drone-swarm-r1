@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drone-swarm-r1"
-version = "0.2.0"
+version = "0.3.0"
 description = "Deep Reinforcement Learning framework for autonomous drone swarm path planning (PPO, MAPPO/CTDE, IPPO vs. A*)"
 readme = "README.md"
 license = {text = "MIT"}
@@ -13,20 +13,37 @@ keywords = ["reinforcement-learning", "mappo", "ppo", "drone-swarm", "path-plann
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "gymnasium>=1.0", "pettingzoo>=1.24"]
 
+[project.scripts]
+drone-swarm = "swarm.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/solsalasdata/drone-swarm-r1"
 Repository = "https://github.com/solsalasdata/drone-swarm-r1"
+Documentation = "https://solsalasdata.github.io/drone-swarm-r1/"
 
 [project.optional-dependencies]
 train = ["torch>=2.3", "stable-baselines3>=2.4"]
 eval = ["torch>=2.3", "stable-baselines3>=2.4", "pandas>=2.0", "scipy>=1.11", "matplotlib>=3.8"]
 physics = ["pybullet>=3.2"]
 viz = ["pygame>=2.5", "torch>=2.3", "stable-baselines3>=2.4"]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6", "mypy>=1.10"]
 
 [tool.setuptools]
 packages = ["swarm"]
-py-modules = ["drone_env"]
+py-modules = [
+    "ablacion",
+    "benchmark",
+    "drone_env",
+    "evaluate",
+    "evaluate_3d",
+    "evaluate_mejoras",
+    "evaluate_seeds",
+    "export_3d",
+    "export_episodes",
+    "export_policies",
+    "train",
+    "train_mappo",
+]
 
 [tool.ruff]
 target-version = "py310"
@@ -35,3 +52,13 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["pybullet", "pettingzoo", "stable_baselines3"]
+ignore_missing_imports = true

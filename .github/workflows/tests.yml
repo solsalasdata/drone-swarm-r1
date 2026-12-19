@@ -24,4 +24,7 @@ jobs:
       - run: node --version
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements.txt
-      - run: pytest -q
+      - run: pip install --no-deps -e .
+      - run: drone-swarm --help && drone-swarm info
+      - run: mypy swarm
+      - run: pytest -q --cov=swarm --cov-report=term-missing

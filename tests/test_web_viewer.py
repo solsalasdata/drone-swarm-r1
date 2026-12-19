@@ -1,6 +1,10 @@
+import json
 import os
+import re
 import shutil
 import subprocess
+from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 
@@ -730,3 +734,100 @@ assert.equal(attrs['aria-pressed'], 'false');
 assert.equal(updates, 2);
 """
     subprocess.run([node, "-e", script, os.path.join(ROOT, "docs", "vuelo.js")], check=True)
+
+
+class _AssetParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.refs: list[tuple[str, str]] = []
+        self.nav_links: list[tuple[str, str | None]] = []
+        self.importmaps: list[str] = []
+        self._in_nav = False
+        self._in_importmap = False
+        self._buf: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        amap = dict(attrs)
+        if tag == "nav" and "viewer-nav" in (amap.get("class") or ""):
+            self._in_nav = True
+        if tag == "a" and amap.get("href"):
+            href = amap["href"]
+            self.refs.append(("href", href))
+            if self._in_nav:
+                self.nav_links.append((href, amap.get("aria-current")))
+        if tag == "link" and amap.get("href"):
+            self.refs.append(("href", amap["href"]))
+        if tag in ("script", "img") and amap.get("src"):
+            self.refs.append(("src", amap["src"]))
+        if tag == "script" and amap.get("type") == "importmap":
+            self._in_importmap = True
+            self._buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "nav" and self._in_nav:
+            self._in_nav = False
+        if tag == "script" and self._in_importmap:
+            self.importmaps.append("".join(self._buf))
+            self._in_importmap = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_importmap:
+            self._buf.append(data)
+
+
+def _is_relative_asset(url: str) -> bool:
+    return not url.startswith(("http://", "https://", "//", "#", "data:", "mailto:", "javascript:"))
+
+
+@pytest.mark.parametrize("page", ["index.html", "simulador.html", "entorno3d.html"])
+def test_docs_html_links_scripts_and_navigation_are_valid(page: str):
+    docs_dir = Path(ROOT) / "docs"
+    html_path = docs_dir / page
+    assert html_path.is_file(), f"Missing docs page: {page}"
+    text = html_path.read_text(encoding="utf-8")
+    assert "solsalasdata-arch" not in text, f"Stale repository URL in {page}"
+
+    parser = _AssetParser()
+    parser.feed(text)
+
+    # Every relative href/src must exist inside docs/
+    for attr, target in parser.refs:
+        if not _is_relative_asset(target):
+            continue
+        clean = target.split("?", 1)[0].split("#", 1)[0]
+        resolved = (docs_dir / clean).resolve()
+        assert resolved.is_relative_to(docs_dir.resolve()), f"{page}: {attr}={target!r} escapes docs/"
+        assert resolved.is_file(), f"{page}: broken relative {attr}={target!r}"
+
+    # Every importmap entry pointing to a local file must exist inside docs/
+    for raw_map in parser.importmaps:
+        mapping = json.loads(raw_map).get("imports", {})
+        for specifier, target in mapping.items():
+            if _is_relative_asset(target):
+                resolved = (docs_dir / target).resolve()
+                assert resolved.is_file(), f"{page}: broken importmap {specifier!r} -> {target!r}"
+
+    # Every static relative ES module import inside inline <script type="module"> must exist
+    for match in re.finditer(r"""\bfrom\s+["'](\./[^"']+)["']""", text):
+        rel = match.group(1)
+        assert (docs_dir / rel).resolve().is_file(), f"{page}: broken module import {rel!r}"
+
+    # Cohesive cross-page navigation across all three viewers
+    nav_hrefs = {href for href, _ in parser.nav_links}
+    assert {"index.html", "simulador.html", "entorno3d.html"}.issubset(nav_hrefs), (
+        f"{page}: navigation missing viewer links ({nav_hrefs})"
+    )
+    active = [href for href, current in parser.nav_links if current == "page"]
+    assert active == [page], f"{page}: expected aria-current='page' on {page!r}, got {active!r}"
+
+
+def test_docs_escenas3d_index_and_assets_exist():
+    docs_dir = Path(ROOT) / "docs"
+    index_path = docs_dir / "escenas3d" / "indice.json"
+    assert index_path.is_file()
+    entries = json.loads(index_path.read_text(encoding="utf-8"))
+    assert len(entries) >= 4
+    for entry in entries:
+        scene_file = docs_dir / "escenas3d" / f"{entry['id']}.json"
+        assert scene_file.is_file(), f"Missing 3D scene JSON: {scene_file}"
+

@@ -148,9 +148,12 @@ class MAPPO:
         log: list[tuple[int, float, float, float, float]] = []
         ep_stats = []
         steps, it, t0 = 0, 0, time.time()
+        first_critic_layer = self.critic.net[0]
+        assert isinstance(first_critic_layer, nn.Linear)
+        critic_in_dim = first_critic_layer.in_features
         while steps < c.total_steps:
             B_obs = np.zeros((T, E, N, sc.obs_dim), np.float32)
-            B_cin = np.zeros((T, E, N, self.critic.net[0].in_features), np.float32)
+            B_cin = np.zeros((T, E, N, critic_in_dim), np.float32)
             B_act = np.zeros((T, E, N), np.int64)
             B_logp = np.zeros((T, E, N), np.float32)
             B_val = np.zeros((T, E, N), np.float32)

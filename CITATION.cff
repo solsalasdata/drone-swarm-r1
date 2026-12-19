@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+title: "Deep Reinforcement Learning for Autonomous Drone Swarm Path Planning (drone-swarm-r1)"
+message: "If you use this software, pretrained models, or benchmark results in academic work, please cite it as below."
+type: software
+authors:
+  - family-names: "Salas"
+    given-names: "Sol Brenda"
+    affiliation: "Universidad Católica de Salta (UCASAL)"
+version: "0.3.0"
+date-released: "2026-12-19"
+license: "MIT"
+repository-code: "https://github.com/solsalasdata/drone-swarm-r1"
+url: "https://solsalasdata.github.io/drone-swarm-r1/"
+keywords:
+  - reinforcement-learning
+  - mappo
+  - ppo
+  - drone-swarm
+  - path-planning
+  - multi-agent
+  - pybullet
+  - astar
+preferred-citation:
+  type: thesis
+  title: "Planificación de trayectorias para enjambres de drones autónomos mediante aprendizaje por refuerzo profundo"
+  authors:
+    - family-names: "Salas"
+      given-names: "Sol Brenda"
+      affiliation: "Universidad Católica de Salta (UCASAL)"
+  institution:
+    name: "Universidad Católica de Salta (UCASAL)"
+  thesis-type: "B.S. Thesis (Licenciatura en Ciencia de Datos)"
+  year: 2026
+  url: "https://github.com/solsalasdata/drone-swarm-r1"
