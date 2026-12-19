@@ -75,10 +75,9 @@ def test_installed_console_script_help_and_info() -> None:
     assert "colaborativo" in payload["scenarios"]
 
 
-def test_resolve_script_falls_back_to_cwd(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_script = tmp_path / "benchmark.py"
-    fake_script.write_text("print('ok')\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "ROOT", str(tmp_path / "nonexistent_site_packages"))
+def test_resolve_script_never_trusts_cwd(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    untrusted_script = tmp_path / "benchmark.py"
+    untrusted_script.write_text("raise RuntimeError('should not execute')\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", str(tmp_path / "empty_install_root"))
     monkeypatch.chdir(tmp_path)
-    assert cli._resolve_script("benchmark.py") == fake_script
-    assert cli._resolve_script("missing_script.py") is None
+    assert cli._resolve_script("benchmark.py") is None

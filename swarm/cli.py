@@ -49,10 +49,10 @@ def collect_info() -> dict[str, object]:
 
 
 def _resolve_script(script_name: str) -> Path | None:
-    for base in (Path(ROOT), Path.cwd()):
-        candidate = base / script_name
-        if candidate.is_file():
-            return candidate
+    """Resolve a packaged workflow script from the installed package root (never untrusted CWD)."""
+    candidate = Path(ROOT) / script_name
+    if candidate.is_file():
+        return candidate
     return None
 
 
@@ -60,8 +60,8 @@ def _run_script(script_name: str, extra_args: Sequence[str]) -> int:
     script_path = _resolve_script(script_name)
     if script_path is None:
         print(
-            f"Error: script '{script_name}' not found under {ROOT} or {Path.cwd()}. "
-            "Run from a repository checkout or install editable with `pip install -e .`.",
+            f"Error: workflow script '{script_name}' not found under installed root {ROOT}. "
+            "Reinstall the package with `pip install -e .`.",
             file=sys.stderr,
         )
         return 2
