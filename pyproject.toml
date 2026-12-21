@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drone-swarm-r1"
-version = "0.3.0"
+version = "0.4.0"
 description = "Deep Reinforcement Learning framework for autonomous drone swarm path planning (PPO, MAPPO/CTDE, IPPO vs. A*)"
 readme = "README.md"
 license = {text = "MIT"}
@@ -55,6 +55,7 @@ ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.10"
+strict = true
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true

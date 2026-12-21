@@ -71,7 +71,7 @@ class DroneNavEnv(gym.Env):
         return None
 
 
-class SwarmParallelEnv(ParallelEnv):
+class SwarmParallelEnv(ParallelEnv):  # type: ignore[misc]
     """Multi-agent drone swarm environment (PettingZoo Parallel API).
 
     Drones that reach their goal remain in place (as in a drone light show) and stay

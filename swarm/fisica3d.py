@@ -20,7 +20,9 @@ Es una aproximación de "punto masa con empuje limitado", no un modelo aerodiná
 cuadricóptero con hélices; sirve para medir si lo aprendido en la grilla sobrevive a la inercia,
 el viento y la geometría continua.
 """
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -77,7 +79,7 @@ class Physics3DSwarm:
         self.reach_time = np.full(n, np.nan)
         self.collisions = {"columna": 0, "movil": 0, "dron": 0}
         self.collisions_per_drone = np.zeros(n, int)
-        self._last_touch: dict = {}
+        self._last_touch: dict[tuple[int, int], float] = {}
         self.path_m = np.zeros(n)
         self.energy = np.zeros(n)  # integral de |fuerza de control| dt (N·s), aproximación del gasto
         self.wind = np.zeros((n, 2))
@@ -85,11 +87,11 @@ class Physics3DSwarm:
         self.trace: list[tuple[float, np.ndarray, np.ndarray]] = []  # posiciones para gráficos o video
 
     # ------------------------------------------------------------------ mundo
-    def _center(self, cell, z=None):
+    def _center(self, cell: Sequence[float] | np.ndarray, z: float | None = None) -> np.ndarray:
         L = self.ph.cell
         return np.array([(cell[0] + 0.5) * L, (cell[1] + 0.5) * L, self.ph.cruise_z if z is None else z])
 
-    def _build_world(self):
+    def _build_world(self) -> None:
         p, c, L = self.p, self.client, self.ph.cell
         ground = p.createCollisionShape(p.GEOM_PLANE, physicsClientId=c)
         self.ground = p.createMultiBody(0, ground, physicsClientId=c)
@@ -126,22 +128,23 @@ class Physics3DSwarm:
     def velocities(self) -> np.ndarray:
         return np.array([self.p.getBaseVelocity(b, physicsClientId=self.client)[0] for b in self.drones])
 
-    def _cell_of(self, xyz) -> np.ndarray:
+    def _cell_of(self, xyz: Sequence[float] | np.ndarray) -> np.ndarray:
         """Celda de la grilla que contiene la posición física (si cae en una columna, la libre más cercana)."""
         L, s = self.ph.cell, self.cfg.size
         c = np.clip(np.floor(np.asarray(xyz[:2]) / L).astype(int), 0, s - 1)
         if not self.sim.static[c[0], c[1]]:
-            return c
+            return np.asarray(c)
         free = np.argwhere(~self.sim.static)
         centers = (free + 0.5) * L
-        return free[np.argmin(np.linalg.norm(centers - np.asarray(xyz[:2]), axis=1))]
+        nearest = free[np.argmin(np.linalg.norm(centers - np.asarray(xyz[:2]), axis=1))]
+        return np.asarray(nearest)
 
     @property
     def done(self) -> bool:
         return bool(self.reached.all()) or self.decisions >= self.cfg.max_steps
 
     # ------------------------------------------------------------------ paso
-    def step(self, actions) -> None:
+    def step(self, actions: Sequence[int] | np.ndarray) -> None:
         p, c, ph, sim = self.p, self.client, self.ph, self.sim
         actions = np.asarray(actions, int).reshape(sim.n)
         s = self.cfg.size
@@ -212,7 +215,7 @@ class Physics3DSwarm:
                 sim.pos[i] = sim.goals[i]
             sim.est[i] = sim.sensors[i].step(sim.pos[i], np.zeros(2))
 
-    def _count_contacts(self):
+    def _count_contacts(self) -> None:
         """Cuenta cada choque entre un dron y otro cuerpo. Un contacto continuo, o rebotes del mismo
         par separados por menos de `contact_gap` segundos, cuentan como un solo choque."""
         p, c = self.p, self.client
@@ -233,7 +236,7 @@ class Physics3DSwarm:
                     if kind == "dron":
                         self.collisions_per_drone[self.drones.index(other)] += 1
 
-    def metrics(self) -> dict:
+    def metrics(self) -> dict[str, Any]:
         t_end = np.where(np.isnan(self.reach_time), self.decisions * self.ph.decision_dt, self.reach_time)
         return {
             "exito": int(self.reached.all()),
@@ -248,5 +251,5 @@ class Physics3DSwarm:
             "energia_Ns": float(self.energy.sum()),
         }
 
-    def close(self):
+    def close(self) -> None:
         self.p.disconnect(physicsClientId=self.client)

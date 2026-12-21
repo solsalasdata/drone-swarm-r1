@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enjambre de drones en 3D</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="claude:search" content="Visor 3D interactivo de un enjambre de drones que vuela sobre una ciudad de día, un show de luces nocturno y un bosque. Reproduce vuelos reales de una simulación física y compara aprendizaje por refuerzo (MAPPO) con el planificador A*. Tiene línea de tiempo, velocidades, cámaras cinemática, libre, cenital y de seguimiento, estelas y contador de choques.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
@@ -41,6 +42,10 @@ button[aria-pressed=true]{background:var(--ink);color:#0b0f14;border-color:var(-
 .stat small{color:var(--ink2);font-size:13px}
 .stat.bad b{color:var(--bad)}
 #res{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+#compare{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+#compare b{color:var(--ink)}
+#atajos{margin-top:8px;font-size:12px;color:var(--ink2)}
+#atajos summary{cursor:pointer;color:var(--ink)}
 #res strong{color:var(--ink)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:var(--ink2)}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
@@ -63,7 +68,7 @@ button[aria-pressed=true]{background:var(--ink);color:#0b0f14;border-color:var(-
 #cap span{color:var(--ink2);font-size:17px;font-variant-numeric:tabular-nums}
 body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
 @media(max-width:900px){#side{top:auto;right:16px;width:auto;left:16px;padding:10px 14px}#desc,.legend,#res{display:none}.stats{grid-template-columns:repeat(4,1fr)}.stat b{font-size:20px}}
-@media(max-width:600px){#top p{display:none}#top{padding:8px 10px}#top h1{font-size:18px;margin-bottom:2px}.viewer-nav{flex-wrap:nowrap;overflow-x:auto;gap:4px;margin:0 0 6px;padding-bottom:6px;font-size:12px}.viewer-nav a{flex:0 0 auto;white-space:nowrap;padding:3px 8px}.seg{margin-top:6px}button,select{padding:5px 9px;min-height:34px;font-size:13px}#bar{padding:8px}.tog button{min-height:32px}.stat small{font-size:12px}}
+@media(max-width:600px){#top p{display:none}#top{padding:8px 10px}#top h1{font-size:18px;margin-bottom:2px}.viewer-nav{flex-wrap:wrap;gap:4px;margin:0 0 6px;padding-bottom:6px;font-size:12px}.viewer-nav a{white-space:nowrap;padding:3px 8px}.viewer-nav .nav-repo{margin-left:0}.seg{margin-top:6px}button,select{padding:5px 9px;min-height:34px;font-size:13px}#bar{padding:8px}.tog button{min-height:32px}.stat small{font-size:12px}}
 @media(prefers-reduced-motion:reduce){#flash{transition:none}}
 </style>
 </head>
@@ -95,6 +100,7 @@ body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
     <div class="stat"><b id="sW">1,5</b><small>viento σ (m/s²)</small></div>
   </div>
   <div id="res"></div>
+  <div id="compare" hidden></div>
   <div class="legend">
     <span><i style="background:#59c8ff"></i>dron del enjambre</span>
     <span><i style="background:transparent;border:2px solid #fff"></i>aro = meta</span>
@@ -115,6 +121,10 @@ body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
     <button id="tReal" aria-pressed="false">Tamaño real</button>
     <button id="tInfo">Qué estoy viendo</button>
   </div>
+  <details id="atajos">
+    <summary>Atajos</summary>
+    <span>Espacio pausa · ← → tiempo · M cambia método · 1–4 escena</span>
+  </details>
 </nav>
 
 <div id="about" class="panel" role="dialog" aria-modal="true" aria-labelledby="abH">
@@ -133,6 +143,7 @@ body.rec .panel:not(#cap){display:none}body.rec #cap{display:block}
 
 <div id="cap" class="panel"><b id="capT"></b><span id="capS"></span></div>
 
+<script src="visor.js"></script>
 <script type="module">
 import * as T from './vendor/three-bundle.js';
 {
@@ -430,6 +441,25 @@ async function load(id, keepTime = false) {
   res.querySelector('strong').textContent = m.exito ? `Misión completa en ${fmt(m.tiempo_s)} s, ${m.colisiones} ${m.colisiones === 1 ? 'choque' : 'choques'}` : `No completó la misión (${Math.round(m.fraccion_en_meta * 100)}% en meta)`;
   $('res').append(res);
   $('capT').textContent = S.titulo;
+  updateCompare(S);
+}
+const sceneIndex = {};
+async function loadIndex() {
+  try {
+    const res = await fetch('escenas3d/indice.json');
+    if (!res.ok) return;
+    for (const entry of await res.json()) sceneIndex[entry.id] = entry;
+  } catch (_) { /* comparison overlay is optional if the index cannot be fetched */ }
+}
+function updateCompare(S) {
+  const box = $('compare');
+  const g = GROUPS.find(x => x.k === state.group);
+  if (!g || !g.astar) { box.hidden = true; box.replaceChildren(); return; }
+  const drl = sceneIndex[g.drl], astar = sceneIndex[g.astar];
+  if (!drl || !astar) { box.hidden = true; return; }
+  const dm = drl.metricas, am = astar.metricas;
+  box.hidden = false;
+  box.innerHTML = `<b>DRL vs A*</b> · choques ${dm.colisiones} vs ${am.colisiones} (Δ ${dm.colisiones - am.colisiones}) · tiempo ${fmt(dm.tiempo_s)} s vs ${fmt(am.tiempo_s)} s (Δ ${fmt(dm.tiempo_s - am.tiempo_s)} s)`;
 }
 function disposeScene(sc) { sc.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
 
@@ -590,7 +620,18 @@ toggle('tZone', 'zone', () => [...D.drones, ...D.movers].forEach(g => g.userData
 toggle('tReal', 'real', () => { scene.remove(...scene.userData.dyn); buildDynamic(state.S); });
 $('tInfo').onclick = () => $('about').classList.add('open');
 $('abClose').onclick = () => $('about').classList.remove('open');
-addEventListener('keydown', e => { if (e.key === 'Escape') $('about').classList.remove('open'); if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('play').click(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') $('about').classList.remove('open'); });
+Visor.bindKeys({
+  ' ': () => $('play').click(),
+  ArrowRight: () => { if (!D) return; state.playing = false; $('play').textContent = '▶'; state.t = Math.min(D.dur, state.t + 0.4); state.lastT = state.t; },
+  ArrowLeft: () => { if (!D) return; state.playing = false; $('play').textContent = '▶'; state.t = Math.max(0, state.t - 0.4); state.lastT = state.t; },
+  m: () => { const g = GROUPS.find(x => x.k === state.group); if (!g?.astar) return; state.method = state.method === 'drl' ? 'astar' : 'drl'; renderChips(); history.replaceState(null, '', '#' + currentId()); load(currentId(), true); },
+  M: () => { const g = GROUPS.find(x => x.k === state.group); if (!g?.astar) return; state.method = state.method === 'drl' ? 'astar' : 'drl'; renderChips(); history.replaceState(null, '', '#' + currentId()); load(currentId(), true); },
+  1: () => { state.group = GROUPS[0].k; state.method = 'drl'; renderChips(); location.hash = currentId(); },
+  2: () => { state.group = GROUPS[1].k; state.method = 'drl'; renderChips(); location.hash = currentId(); },
+  3: () => { state.group = GROUPS[2].k; state.method = 'drl'; renderChips(); location.hash = currentId(); },
+  4: () => { state.group = GROUPS[3].k; state.method = 'drl'; renderChips(); location.hash = currentId(); },
+});
 function route() {
   const id = location.hash.slice(1);
   const g = GROUPS.find(x => x.drl === id || x.astar === id) || GROUPS[0];
@@ -604,7 +645,7 @@ window.__setup = async (id, cam = 'cine') => { state.cam = cam; location.hash = 
 window.__frame = (time, dt) => { clock += dt; apply(time, dt, clock); updateCamera(dt, clock); composer.render(); };
 
 resize();
-if (!REC) { route(); requestAnimationFrame(tick); }
+if (!REC) { loadIndex().then(route); requestAnimationFrame(tick); }
 }
 </script>
 </body>

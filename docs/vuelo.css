@@ -25,3 +25,14 @@ canvas[hidden] { display:none; }
 .viewer-nav a:hover { border-color:var(--grid); background:var(--bg); }
 .viewer-nav a[aria-current="page"] { background:#257de0; color:#fff; font-weight:600; }
 .viewer-nav .nav-repo { margin-left:auto; color:var(--ink2); }
+.delta, #atajos { margin-top:12px; font-size:13px; color:var(--ink2); }
+.delta { display:flex; flex-wrap:wrap; gap:10px 16px; padding:8px 12px; border:1px solid var(--grid); border-radius:8px; background:var(--panel); }
+.delta b { color:var(--ink); font-variant-numeric:tabular-nums; }
+#atajos summary { cursor:pointer; color:var(--ink); }
+#atajos kbd { font:12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border:1px solid var(--grid); border-radius:4px; padding:0 5px; }
+@media (max-width: 640px) {
+  .viewer-nav { flex-wrap:wrap; }
+  .viewer-nav a { white-space:nowrap; }
+  .viewer-nav .nav-repo { margin-left:0; }
+  .views { grid-template-columns:1fr; }
+}

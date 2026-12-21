@@ -127,9 +127,9 @@ Policies trained on the 2D grid transfer directly to inertia and moderate wind (
 | Training CLIs | `train.py`, `train_mappo.py` | Single-drone PPO and multi-agent MAPPO/IPPO training with `--mapa`, `--comm`, `--sin-memoria`, `--paso`, `--colision`, `--ent`, `--curriculum`, `--dynamics`, `--models-dir`, `--log-dir` |
 | Evaluation & benchmarks | `evaluate.py`, `evaluate_seeds.py`, `evaluate_mejoras.py`, `evaluate_3d.py`, `ablacion.py`, `benchmark.py` | Paired evaluation (Holm-corrected paired *t* & exact McNemar), 3-seed variance & ablation, 8/16-drone scaling, PyBullet 3D physics evaluation, CPU p50/p95 latency |
 | Visualization & web export | `play.py`, `figuras_mejoras.py`, `videos.py`, `export_episodes.py`, `export_policies.py`, `export_3d.py`, `docs/` | Pygame viewer, Wilson-CI figures, MP4/GIF clips, Three.js 3D browser simulator, and realistic Three.js PyBullet 3D viewer (`docs/entorno3d.html`) |
-| Unified CLI | `swarm/cli.py` | `drone-swarm` console entrypoint (`info`, `benchmark`, `eval`, `train`, `export-web`) |
+| Unified CLI | `swarm/cli.py` | `drone-swarm` console entrypoint (`info`, `inspect`, `summary`, `check-docs`, `benchmark`, `eval`, `train`, `export-web`) |
 | Published artifacts | `models/`, `results/`, `MODEL_CARD.md` | Pretrained `.zip`/`.pt` checkpoints, model card, evaluation/ablation/3D-physics CSVs, training curves, Wilson-CI figures, and videos |
-| Tests & CI | `tests/`, `.github/workflows/` | Unit, API, regression, Stage-2/3D-scene parity, CLI entrypoint, and Python/JS parity tests + Ruff, mypy, coverage & GitHub Pages deploy |
+| Tests & CI | `tests/`, `.github/workflows/`, `scripts/check_docs.py` | Unit, API, regression, Stage-2/3D-scene parity, CLI entrypoint, docs integrity, and Python/JS parity tests + Ruff, strict mypy, coverage & GitHub Pages deploy |
 
 ### Environment Formulation
 
@@ -158,11 +158,16 @@ python -m pip install -e '.[eval,dev,viz,physics]'
 
 ### 2. Unified CLI (`drone-swarm`)
 
-Installing the package registers the `drone-swarm` console entrypoint (`swarm/cli.py`), which wraps the repository workflows without changing any root script flags:
+Installing the package registers the `drone-swarm` console entrypoint (`swarm/cli.py`). Inspection, published-summary export, and docs checks run in-process; training, evaluation, and web export still wrap the repository workflows without changing any root script flags:
 
 ```bash
 drone-swarm --help
 drone-swarm info                                               # version, scenarios, checkpoints, backends
+drone-swarm inspect                                            # list registered scenarios
+drone-swarm inspect colaborativo --mapa --json                 # scenario shape and observation size
+drone-swarm summary --suite eval --scenario colaborativo       # published CSV metrics as Markdown
+drone-swarm summary --suite fisica3d --format json             # same metrics as JSON
+drone-swarm check-docs                                         # validate docs/ HTML, scenes, and relative paths
 drone-swarm eval --scenarios colaborativo --episodes 5 --allow-partial
 drone-swarm eval --suite 3d --jobs 4                           # PyBullet 3D suite
 drone-swarm benchmark --episodes 5 --threads 1                 # CPU p50/p95 latency
@@ -174,8 +179,9 @@ drone-swarm export-web --target all                            # regenerate docs
 
 ```bash
 ruff check .
-mypy swarm
+mypy --strict swarm
 pytest -q --cov=swarm --cov-report=term-missing
+python scripts/check_docs.py
 ```
 
 > Python-to-JavaScript parity tests (`tests/test_simulador_js.py`, `tests/test_web_viewer.py`) automatically run when Node.js is on `PATH` (CI pins Node `24.22.3`).
@@ -256,6 +262,10 @@ python play.py --scenario show_luces --mapa --snapshot 25 --out runs/show_luces.
 - **Recorded episode comparison:** https://solsalasdata.github.io/drone-swarm-r1/
 - **Interactive in-browser policy simulator:** https://solsalasdata.github.io/drone-swarm-r1/simulador.html
 - **Realistic Three.js PyBullet 3D Physics Viewer:** https://solsalasdata.github.io/drone-swarm-r1/entorno3d.html
+
+GitHub Pages must be enabled once in the repository settings: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The default `GITHUB_TOKEN` cannot create the Pages site. After that switch, `.github/workflows/pages.yml` validates `docs/` with `scripts/check_docs.py` and publishes the three viewers. Relative asset paths work when the site is served under `/drone-swarm-r1/`.
+
+The viewers share keyboard shortcuts (`docs/visor.js`): Space pauses, arrows or `S` step, `R` restarts. The 2D pages show a live delta between the left and right panels; the 3D viewer shows DRL vs Reactive A* deltas from `docs/escenas3d/indice.json` on paired scenes.
 
 To export fresh episodes, neural network weights, or PyBullet 3D flight scenes and serve `docs/` locally over HTTP (required for WebGL 2 / Three.js):
 

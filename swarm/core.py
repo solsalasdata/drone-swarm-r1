@@ -13,7 +13,9 @@ Características (alineadas con el Cap. 5 de la tesis):
 - Sensores ruidosos (GPS, odometría, LIDAR) y filtro de Kalman (`swarm.sensors`).
 """
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 
@@ -34,7 +36,7 @@ SYMMETRIC_DYNAMICS = "exogena-v3"
 DYNAMICS = (LEGACY_DYNAMICS, EXOGENOUS_DYNAMICS, SYMMETRIC_DYNAMICS)
 
 
-def _priority(seed, step, cell):
+def _priority(seed: int, step: int, cell: int) -> int:
     # MurmurHash3 finalizer; same unsigned arithmetic as the browser.
     x = (seed ^ (step * 0x9E3779B9) ^ cell) & 0xFFFFFFFF
     x = ((x ^ (x >> 16)) * 0x85EBCA6B) & 0xFFFFFFFF
@@ -83,11 +85,11 @@ class ScenarioConfig:
     reward: RewardConfig = field(default_factory=RewardConfig)
     dynamics: str = LEGACY_DYNAMICS
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.dynamics not in DYNAMICS:
             raise ValueError(f"Dinámica desconocida: {self.dynamics}")
 
-    def with_(self, **kw) -> "ScenarioConfig":
+    def with_(self, **kw: Any) -> "ScenarioConfig":
         return replace(self, **kw)
 
     @property
@@ -109,7 +111,7 @@ class ScenarioConfig:
         return 5 * n + 2 * size**2 + 1
 
 
-def bfs_distances(blocked: np.ndarray, goal) -> np.ndarray:
+def bfs_distances(blocked: np.ndarray, goal: Sequence[int] | np.ndarray) -> np.ndarray:
     """Distancia mínima (en pasos) desde cada celda a `goal`, evitando celdas bloqueadas."""
     size = blocked.shape[0]
     dist = np.full(blocked.shape, np.inf)
@@ -142,7 +144,7 @@ def formation_offsets(kind: str, n: int) -> np.ndarray:
                 pts.append([k, k])
             k += 1
         arr = np.array(pts)
-        return arr - arr.min(axis=0)
+        return np.asarray(arr - arr.min(axis=0), dtype=np.int64)
     raise ValueError(kind)
 
 
@@ -205,7 +207,7 @@ class GridSwarm:
             )
             goals = origin + offs
             if np.all(free_mask[goals[:, 0], goals[:, 1]]):
-                return goals
+                return np.asarray(goals, dtype=np.int64)
         raise RuntimeError("no se pudo ubicar la formación")
 
     def _sample_starts(self, free_mask: np.ndarray) -> np.ndarray:
@@ -268,8 +270,8 @@ class GridSwarm:
         self.est = np.array([s.reset(p) for s, p in zip(self.sensors, self.pos, strict=True)])
 
     # ------------------------------------------------------------------- step
-    def _in_bounds(self, p) -> bool:
-        return 0 <= p[0] < self.cfg.size and 0 <= p[1] < self.cfg.size
+    def _in_bounds(self, p: Sequence[int] | np.ndarray) -> bool:
+        return bool(0 <= p[0] < self.cfg.size and 0 <= p[1] < self.cfg.size)
 
     def dyn_mask(self, previous: bool = False) -> np.ndarray:
         cells = self.prev_dyn if previous else self.dyn
@@ -278,7 +280,7 @@ class GridSwarm:
             m[cells[:, 0], cells[:, 1]] = True
         return m
 
-    def _move_obstacles(self, collided):
+    def _move_obstacles(self, collided: np.ndarray) -> None:
         cfg = self.cfg
         self.prev_dyn = self.dyn.copy()
         if not len(self.dyn):
@@ -311,7 +313,7 @@ class GridSwarm:
             occupied = self.dyn_mask()
             collided |= ~self.reached & occupied[self.pos[:, 0], self.pos[:, 1]]
 
-    def _resolve_conflicts(self, target, collided):
+    def _resolve_conflicts(self, target: np.ndarray, collided: np.ndarray) -> None:
         if self.cfg.dynamics == SYMMETRIC_DYNAMICS:
             self._resolve_seeded_conflicts(target, collided)
             return
@@ -333,21 +335,25 @@ class GridSwarm:
             if not changed:
                 break
 
-    def _resolve_seeded_conflicts(self, target, collided):
-        origins = [tuple(p) for p in self.pos]
+    def _resolve_seeded_conflicts(self, target: np.ndarray, collided: np.ndarray) -> None:
+        origins = [tuple(int(v) for v in p) for p in self.pos]
         occupants = {p: i for i, p in enumerate(origins)}
-        moves = {i: tuple(p) for i, p in enumerate(target) if tuple(p) != origins[i]}
-        swaps = {i for i, p in moves.items() if moves.get(occupants.get(p)) == origins[i]}
+        moves = {i: tuple(int(v) for v in p) for i, p in enumerate(target) if tuple(int(v) for v in p) != origins[i]}
+        swaps = {
+            i
+            for i, p in moves.items()
+            if (occ := occupants.get(p)) is not None and moves.get(occ) == origins[i]
+        }
         for i in swaps:
             target[i] = self.pos[i]
             collided[i] = True
             del moves[i]
 
-        groups = {}
+        groups: dict[tuple[int, ...], list[int]] = {}
         for i, p in moves.items():
             groups.setdefault(p, []).append(i)
         episode_seed = self.priority_seed + (self.episode - 1) * 0x6D2B79F5
-        waiting = []
+        waiting: list[tuple[int, tuple[int, ...]]] = []
         for p, contenders in groups.items():
             if len(contenders) < 2 or (p in occupants and occupants[p] not in moves):
                 continue
@@ -370,7 +376,7 @@ class GridSwarm:
             if p in occupants and occupants[p] not in moves:
                 collided[i] = True
 
-    def step(self, actions) -> tuple[np.ndarray, dict]:
+    def step(self, actions: Sequence[int] | np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
         cfg, rc = self.cfg, self.cfg.reward
         actions = np.asarray(actions, dtype=np.int64).reshape(self.n)
         self.t += 1
@@ -477,7 +483,7 @@ class GridSwarm:
         return self.t >= self.cfg.max_steps
 
     # ------------------------------------------------------------ observación
-    def intent_cell(self, j: int):
+    def intent_cell(self, j: int) -> np.ndarray | None:
         """Celda a la que el dron j planea moverse según su propia pista de mapa (mensaje que
         difunde a sus vecinos). Se calcula con su posición estimada, no con la real."""
         if self.reached[j]:
@@ -486,9 +492,9 @@ class GridSwarm:
         c = np.clip(np.rint(self.est[j]).astype(np.int64), 0, self.cfg.size - 1)
         k = int(np.argmin(h))
         if h[k] >= 0:
-            return c
+            return np.asarray(c)
         nb = c + ACTIONS[k + 1]
-        return nb if self._in_bounds(nb) else c
+        return np.asarray(nb if self._in_bounds(nb) else c)
 
     def local_window(self, i: int, comm: bool | None = None, memory: bool | None = None) -> np.ndarray:
         """Ventana local centrada en el dron i (canales: estáticos+bordes, dinámicos ahora,
@@ -522,7 +528,7 @@ class GridSwarm:
             rng = (np.random.default_rng([self.lidar_episode_seed, self.t, i])
                    if self.cfg.dynamics != LEGACY_DYNAMICS else self.lidar_rng)
             out[:3] = noisy_lidar(out[:3], flip, rng)
-        return out
+        return np.asarray(out)
 
     def route_hint(self, i: int) -> np.ndarray:
         """Pista global del dron i: para arriba, abajo, izquierda y derecha, el cambio de la
@@ -546,7 +552,7 @@ class GridSwarm:
                 return out
             d0 = min(finite) + 1
         for k, d in enumerate(nbs):
-            out[k] = np.clip(d - d0, -1.0, 1.0) if np.isfinite(d) else 1.0
+            out[k] = float(np.clip(d - d0, -1.0, 1.0) if np.isfinite(d) else 1.0)
         return out
 
     def observe(self, i: int, hint: bool | None = None, comm: bool | None = None, memory: bool | None = None) -> np.ndarray:
