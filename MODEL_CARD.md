@@ -1,5 +1,7 @@
 # Model Card — `drone-swarm-r1` Pretrained Policies (`models/`)
 
+Software release: **v0.4.0**. The published success, collision, and mission-time figures below are unchanged from the verified thesis CSVs in `results/`.
+
 ## Model Overview
 
 `models/` contains **49 pretrained CPU checkpoints** trained for the B.S. in Data Science thesis at Universidad Católica de Salta (UCASAL):

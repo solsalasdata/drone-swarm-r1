@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enjambre de drones: DRL vs A*</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vuelo.css">
 <meta name="claude:search" content="Visor interactivo que reproduce episodios de un simulador de enjambre de drones en grilla. Dos paneles muestran el mismo escenario resuelto por aprendizaje por refuerzo (PPO o MAPPO) y por el planificador A*, con selector de escenario, método, episodio, velocidad y línea de tiempo. Muestra obstáculos fijos y móviles, metas, trayectorias, colisiones y drones en meta.">
 <style>
@@ -77,6 +78,11 @@
   <p id="flight-obstacles" class="sub" hidden>Cables y aves representan obstáculos reales de la simulación: celdas fijas aisladas y obstáculos móviles. El brillo indica proximidad, no una medición del LIDAR. En los paneles neuronales, la política entrenada elige las acciones de los drones.</p>
   <p id="flight-osm-attribution" class="sub" hidden><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, ODbL</a> <span id="flight-overture-attribution" hidden>· <a href="https://docs.overturemaps.org/attribution/">Overture Maps Buildings, ODbL</a> · Microsoft Global ML Building Footprints (ODbL vía Overture; original <a href="https://cdla.dev/permissive-2-0/">CDLA-Permissive-2.0</a>) · <a href="https://sites.research.google/open-buildings/">Google Open Buildings</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</span><span id="flight-estimated-attribution" hidden>· Volúmenes estimados sobre manzanas derivadas de calles reales (sin huellas de Overture).</span> · Alturas estimadas cuando faltan datos. Dentro del área de vuelo solo se muestran los obstáculos de la simulación.</p>
   <p id="flight-loading" class="sub" role="status" hidden>Cargando recursos de Vuelo 3D…</p>
+  <div id="delta" class="delta" aria-live="polite"></div>
+  <details id="atajos">
+    <summary>Atajos de teclado</summary>
+    <p><kbd>Espacio</kbd> pausa o reanuda · <kbd>←</kbd> <kbd>→</kbd> un paso · <kbd>R</kbd> reinicia · <kbd>Inicio</kbd> vuelve al comienzo.</p>
+  </details>
 
   <div class="views">
     <div class="view"><h2 id="tA"></h2><canvas id="cA" width="560" height="560"></canvas><div class="stats" id="sA"></div><div class="telemetry" id="hudA"></div></div>
@@ -94,6 +100,7 @@
   <footer>Código: <code>swarm/</code> del repositorio drone-swarm-r1 · Datos: <code>docs/episodios.js</code> (generado con <code>export_episodes.py</code>).</footer>
 </main>
 <script src="episodios.js"></script>
+<script src="visor.js"></script>
 <script src="vuelo.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <script>
@@ -184,6 +191,10 @@ function update(fraction = 1){
     else { const canvas = $("c" + side); window.Vuelo3D?.show2D(canvas); draw(canvas, sc, side === "A" ? A : B, t); $("hud" + side).replaceChildren(); }
   }
   stats($("sA"), sc, A, t); stats($("sB"), sc, B, t);
+  const fa = A.frames[Math.min(t, A.frames.length-1)], fb = B.frames[Math.min(t, B.frames.length-1)];
+  Visor.renderDelta($("delta"),
+    {enMeta: fa.r.reduce((a,b)=>a+b,0), colisiones: fa.c, paso: Math.min(t, A.frames.length-1)},
+    {enMeta: fb.r.reduce((a,b)=>a+b,0), colisiones: fb.c, paso: Math.min(t, B.frames.length-1)});
 }
 function stop(){
   playing = false; animateStep = false; $("play").textContent = "Reproducir";
@@ -221,6 +232,13 @@ else {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => update());
   sceneChanged();
   Vuelo.enable3D(() => { animateStep = false; update(); }, () => true);
+  Visor.bindKeys({
+    " ": () => $("play").click(),
+    ArrowRight: () => { stop(); t = Math.min(+$("scrub").max, t + 1); update(); },
+    ArrowLeft: () => { stop(); t = Math.max(0, t - 1); update(); },
+    r: restart, R: restart,
+    Home: () => { stop(); t = 0; update(); },
+  });
   requestAnimationFrame(loop);
 }
 </script>

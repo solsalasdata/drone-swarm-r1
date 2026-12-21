@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vuelo.css">
 <title>Simulador interactivo del enjambre de drones</title>
 <meta name="claude:search" content="Simulador interactivo de un enjambre de drones en una grilla. Permite cambiar el tamaño del mapa, la cantidad de drones, los obstáculos fijos y móviles, el ruido del GPS y del LIDAR, el filtro de Kalman, la formación y la semilla, y comparar lado a lado políticas de aprendizaje por refuerzo (PPO, MAPPO, con y sin mapa) contra A* reactivo y A* con plan fijo, con estadísticas de éxito, colisiones y tiempo de misión sobre varios episodios.">
@@ -113,6 +114,11 @@
   <p id="flight-obstacles" class="sub" hidden>Cables y aves representan obstáculos reales de la simulación: celdas fijas aisladas y obstáculos móviles. El brillo indica proximidad, no una medición del LIDAR. En los paneles neuronales, la política entrenada elige las acciones de los drones.</p>
   <p id="flight-osm-attribution" class="sub" hidden><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, ODbL</a> <span id="flight-overture-attribution" hidden>· <a href="https://docs.overturemaps.org/attribution/">Overture Maps Buildings, ODbL</a> · Microsoft Global ML Building Footprints (ODbL vía Overture; original <a href="https://cdla.dev/permissive-2-0/">CDLA-Permissive-2.0</a>) · <a href="https://sites.research.google/open-buildings/">Google Open Buildings</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</span><span id="flight-estimated-attribution" hidden>· Volúmenes estimados sobre manzanas derivadas de calles reales (sin huellas de Overture).</span> · Alturas estimadas cuando faltan datos. Dentro del área de vuelo solo se muestran los obstáculos de la simulación.</p>
   <p id="flight-loading" class="sub" role="status" hidden>Cargando recursos de Vuelo 3D…</p>
+  <div id="delta" class="delta" aria-live="polite"></div>
+  <details id="atajos">
+    <summary>Atajos de teclado</summary>
+    <p><kbd>Espacio</kbd> pausa o reanuda · <kbd>S</kbd> un paso · <kbd>R</kbd> reinicia · <kbd>N</kbd> otro mapa.</p>
+  </details>
   <div class="views">
     <div class="view"><h2 id="tA"></h2><canvas id="cA" width="600" height="600"></canvas><div class="stats" id="sA"></div><div class="telemetry" id="hudA"></div></div>
     <div class="view"><h2 id="tB"></h2><canvas id="cB" width="600" height="600"></canvas><div class="stats" id="sB"></div><div class="telemetry" id="hudB"></div></div>
@@ -141,6 +147,7 @@
 </main>
 <script src="politicas.js"></script>
 <script src="simulador.js"></script>
+<script src="visor.js"></script>
 <script src="vuelo.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <script>
@@ -268,6 +275,12 @@ function draw(fraction = 1){
       stats(w, $("s" + s));
     } else { const canvas = $("c" + s); window.Vuelo3D?.show2D(canvas); canvas.getContext("2d").clearRect(0,0,600,600); $("s" + s).innerHTML = ""; hud.replaceChildren(); }
   }
+  const wa = worlds.A, wb = worlds.B;
+  if (wa && wb) {
+    Visor.renderDelta($("delta"),
+      {enMeta: wa.reached.filter(Boolean).length, colisiones: wa.collisions.reduce((a,b)=>a+b,0), paso: wa.t},
+      {enMeta: wb.reached.filter(Boolean).length, colisiones: wb.collisions.reduce((a,b)=>a+b,0), paso: wb.t});
+  } else $("delta").replaceChildren();
 }
 function loop(ts){
   if (playing) {
@@ -319,6 +332,12 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 POL.forEach(p => { const z = new Sim.NeuralPolicy(p, 0).logits(Float32Array.from(p.test.obs)); const d = Math.max(...p.test.logits.map((v,k) => Math.abs(v - z[k]))); console.log(`${p.id}: diferencia máxima con PyTorch ${d.toExponential(1)}`); });
 loadPreset();
 Vuelo.enable3D(() => { animateStep = false; draw(); }, () => Boolean(worlds.A && worlds.B));
+Visor.bindKeys({
+  " ": () => $("play").click(),
+  s: () => $("stepbtn").click(), S: () => $("stepbtn").click(),
+  r: restart, R: restart,
+  n: () => $("newmap").click(), N: () => $("newmap").click(),
+});
 requestAnimationFrame(loop);
 </script>
 </body>

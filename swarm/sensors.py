@@ -21,7 +21,7 @@ class SensorConfig:
     odom_sigma: float = 0.1
     lidar_flip_prob: float = 0.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.mode not in ("perfecto", "gps", "kalman"):
             raise ValueError(f"Modo de sensor desconocido: {self.mode}")
 
@@ -61,7 +61,7 @@ class PositionSensor:
         self.estimate = np.zeros(2)
 
     def _gps(self, true_pos: np.ndarray) -> np.ndarray:
-        return true_pos + self.gps_rng.normal(0.0, self.cfg.gps_sigma, size=2)
+        return np.asarray(true_pos + self.gps_rng.normal(0.0, self.cfg.gps_sigma, size=2), dtype=np.float64)
 
     def reset(self, true_pos: np.ndarray) -> np.ndarray:
         true_pos = true_pos.astype(np.float64)

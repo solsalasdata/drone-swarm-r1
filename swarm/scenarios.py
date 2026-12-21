@@ -7,6 +7,10 @@
 - show_luces: 6 drones que despegan de una base y forman una V (caso de estudio).
 - no_visto_*: escenarios que no se usan en entrenamiento (H4).
 """
+from collections.abc import Callable
+
+import numpy as np
+
 from .core import RewardConfig, ScenarioConfig
 from .sensors import SensorConfig
 
@@ -69,7 +73,9 @@ SCENARIOS["escala_16"] = ScenarioConfig(
 SCALE = ["colaborativo", "escala_8", "escala_16"]
 
 
-def curriculum_sampler(base: ScenarioConfig, max_agents: int = 6, ramp: float = 0.6, base_start: bool = False):
+def curriculum_sampler(
+    base: ScenarioConfig, max_agents: int = 6, ramp: float = 0.6, base_start: bool = False
+) -> Callable[[np.random.Generator, float], ScenarioConfig]:
     """Currículum con escenarios variados para el enjambre (H4).
 
     En cada episodio sortea la cantidad de drones, los obstáculos, la formación de las metas y
@@ -79,7 +85,7 @@ def curriculum_sampler(base: ScenarioConfig, max_agents: int = 6, ramp: float = 
     Con `base_start=True` también sortea el despegue desde una base (filas inferiores).
     """
 
-    def sample(rng, progress: float) -> ScenarioConfig:
+    def sample(rng: np.random.Generator, progress: float) -> ScenarioConfig:
         n_hi = 2 + int(round((max_agents - 2) * min(1.0, progress / ramp)))
         n = int(rng.integers(2, n_hi + 1))
         # A 2-cell-spaced line of n drones spans 2 * (n - 1) cells; only sample it when it fits the grid

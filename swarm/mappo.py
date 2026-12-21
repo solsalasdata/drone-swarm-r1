@@ -10,8 +10,10 @@ Multi-Agent Games".
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -50,7 +52,8 @@ class Critic(nn.Module):
         self.net = mlp(inp_dim, 1, hidden)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x).squeeze(-1)
+        squeezed: torch.Tensor = self.net(x).squeeze(-1)
+        return squeezed
 
 
 @dataclass
@@ -85,7 +88,12 @@ class MAPPO:
     `obs_dim` and padded `state_dim` with `scenario` and have at most `n_max` drones.
     """
 
-    def __init__(self, scenario: ScenarioConfig, cfg: MAPPOConfig, sampler=None) -> None:
+    def __init__(
+        self,
+        scenario: ScenarioConfig,
+        cfg: MAPPOConfig,
+        sampler: Callable[[Any, float], ScenarioConfig] | None = None,
+    ) -> None:
         self.sc = scenario
         self.cfg = cfg
         self.sampler = sampler
@@ -125,7 +133,7 @@ class MAPPO:
         """Sample or greedily select actions from a batch of local observations."""
         dist = self.actor(torch.as_tensor(obs, dtype=torch.float32))
         a = dist.probs.argmax(-1) if deterministic else dist.sample()
-        return a.numpy()
+        return np.asarray(a.numpy())
 
     # -------------------------------------------------------------- training
     def train(
@@ -280,7 +288,7 @@ class MAPPO:
         )
 
     @staticmethod
-    def load_actor(path: str | Path, with_flags: bool = False):
+    def load_actor(path: str | Path, with_flags: bool = False) -> Any:
         """Load the decentralized actor network in eval mode from a `.pt` checkpoint."""
         ck = torch.load(path, map_location="cpu", weights_only=False)
         actor = Actor(ck["obs_dim"], ck["cfg"]["hidden"])
@@ -313,4 +321,5 @@ class MAPPOPolicy:
     @torch.no_grad()
     def predict_actions(self, obs: np.ndarray) -> np.ndarray:
         dist = self.actor(torch.as_tensor(obs))
-        return (dist.probs.argmax(-1) if self.deterministic else dist.sample()).numpy()
+        chosen = dist.probs.argmax(-1) if self.deterministic else dist.sample()
+        return np.asarray(chosen.numpy())

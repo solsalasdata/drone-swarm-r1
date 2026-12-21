@@ -16,14 +16,14 @@ def test_cli_info_text_and_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert rc == 0
     out = capsys.readouterr().out
     assert "drone-swarm-r1" in out
-    assert "0.3.0" in out
+    assert "0.4.0" in out
     assert "Scenarios:" in out
 
     rc = cli.main(["info", "--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["package"] == "drone-swarm-r1"
-    assert payload["version"] == "0.3.0"
+    assert payload["version"] == "0.4.0"
     assert len(payload["scenarios"]) >= 12
     assert "colaborativo" in payload["scenarios"]
     assert "escala_16" in payload["scenarios"]
@@ -65,14 +65,69 @@ def test_installed_console_script_help_and_info() -> None:
     assert exe is not None, "drone-swarm console script not found on PATH (run `pip install --no-deps -e .`)"
 
     help_proc = subprocess.run([exe, "--help"], capture_output=True, text=True, check=True)
-    for subcmd in ("info", "benchmark", "eval", "train", "export-web"):
+    for subcmd in ("info", "benchmark", "eval", "train", "export-web", "inspect", "summary", "check-docs"):
         assert subcmd in help_proc.stdout
 
     info_proc = subprocess.run([exe, "info", "--json"], capture_output=True, text=True, check=True)
     payload = json.loads(info_proc.stdout)
     assert payload["package"] == "drone-swarm-r1"
-    assert payload["version"] == "0.3.0"
+    assert payload["version"] == "0.4.0"
     assert "colaborativo" in payload["scenarios"]
+
+
+def test_cli_inspect_summary_and_check_docs(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = cli.main(["inspect", "colaborativo", "--json"])
+    assert rc == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["name"] == "colaborativo"
+    assert info["n_agents"] == 4
+
+    rc = cli.main(["inspect"])
+    assert rc == 0
+    listed = capsys.readouterr().out
+    assert "colaborativo" in listed
+    assert "escala_16" in listed
+
+    rc = cli.main(["summary", "--suite", "eval", "--format", "json", "--scenario", "colaborativo"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    methods = {row["metodo"] for row in payload["rows"]}
+    assert "mappo_mapa" in methods
+    assert all(row["escenario"] == "colaborativo" for row in payload["rows"])
+
+    rc = cli.main(["summary", "--suite", "eval", "--format", "markdown", "--scenario", "colaborativo"])
+    assert rc == 0
+    markdown = capsys.readouterr().out
+    assert "| escenario |" in markdown
+    assert "mappo_mapa" in markdown
+
+    rc = cli.main(["check-docs"])
+    assert rc == 0
+
+
+def test_cli_inspect_list_json_and_summary_errors(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = cli.main(["inspect", "--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "colaborativo" in payload["scenarios"]
+
+    rc = cli.main(["inspect", "colaborativo"])
+    assert rc == 0
+    text = capsys.readouterr().out
+    assert "12x12" in text
+    assert "obs_dim=" in text
+
+    rc = cli.main(["summary", "--suite", "eval", "--scenario", "missing-scenario"])
+    assert rc == 2
+    assert "missing-scenario" in capsys.readouterr().err
+
+
+def test_cli_inspect_unknown_scenario_returns_error(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = cli.main(["inspect", "missing-scenario"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "missing-scenario" in err
+    assert "colaborativo" in err
 
 
 def test_resolve_script_never_trusts_cwd(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
